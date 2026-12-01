@@ -209,13 +209,20 @@ async function loadItems(){
   items = data.map(norm); index(); refreshPeople();
   $('nW').textContent = items.filter(r=>r.sheet==='WBS'&&r.lvl!=='L1').length;
   $('nR').textContent = items.filter(r=>r.sheet==='REQ'&&r.lvl!=='L1').length;
+  adminTabLabel();
 }
 let REQUESTS = [];
 async function loadRequests(){
   const { data, error } = await sb.from('signup_requests').select('*').order('requested_at');
   REQUESTS = error ? [] : (data||[]).filter(r=>!MEMBERS.some(m=>m.email.toLowerCase()===r.email.toLowerCase()));
-  const at=$('adminTab'); if(at) at.innerHTML = '관리자' + (REQUESTS.length?` <span class="chip k-soon" style="margin-left:4px">가입 요청 ${REQUESTS.length}</span>`:'');
+  adminTabLabel();
   return REQUESTS;
+}
+// 관리자 탭 옆 표시: 가입 요청·삭제 요청 건수
+function adminTabLabel(){
+  const at=$('adminTab'); if(!at || !me || me.role!=='admin') return;
+  const dn=items.filter(r=>r.delete_requested_at).length;
+  at.innerHTML = '관리자' + (REQUESTS.length?` <span class="chip k-soon" style="margin-left:4px">가입 요청 ${REQUESTS.length}</span>`:'') + (dn?` <span class="chip k-late" style="margin-left:4px">삭제 요청 ${dn}</span>`:'');
 }
 // 담당자 목록 = DB staff 테이블의 활성 담당자 (관리자가 '담당자 관리'에서 편집). '전원'은 맨 뒤.
 async function loadStaff(){
@@ -1786,24 +1793,29 @@ async function requestDelete(r){
   await sb.from('item_history').insert({item_id:r.id, changed_by:me.name, changes:'삭제 요청'});
   await loadItems(); toast('삭제 요청을 보냈습니다. 관리자가 승인하면 삭제됩니다.'); openDrawer(r.id);
 }
-async function cancelDelete(r, label){
+async function cancelDelete(r, label, reopen=true){
   const { error } = await sb.from('items').update({delete_requested_by:null, delete_requested_at:null, updated_by:me.name, updated_at:new Date().toISOString()}).eq('id',r.id);
   if(error){ toast('처리하지 못했습니다: '+error.message); return; }
   await sb.from('item_history').insert({item_id:r.id, changed_by:me.name, changes:`삭제 ${label}`});
-  await loadItems(); toast(`삭제 ${label} 처리했습니다.`); openDrawer(r.id);
+  await loadItems(); toast(`삭제 ${label} 처리했습니다.`); if(reopen) openDrawer(r.id);
 }
 async function deleteItem(r){
   if(me.role!=='admin'){ toast('삭제는 관리자만 할 수 있습니다. 삭제 요청을 이용하세요.'); return; }
   const sub = desc(r.id); const btn=$('d-del');
   if(btn.dataset.confirm!=='1'){ btn.dataset.confirm='1'; btn.textContent = sub.length?`하위 ${sub.length}건까지 함께 삭제 · 한 번 더 누르세요`:'한 번 더 누르면 삭제됩니다'; return; }
-  const old = byId[r.parent];
+  if(await removeItem(r)) closeDrawer();
+}
+// 실제 삭제 (하위 업무까지). 성공하면 true
+async function removeItem(r){
+  const sub = desc(r.id), old = byId[r.parent];
   for(const x of [...sub].reverse().concat([r])){
     const { error } = await sb.from('items').delete().eq('id',x.id);
-    if(error){ toast('삭제하지 못했습니다: '+error.message); await loadItems(); rerender(); return; }
+    if(error){ toast('삭제하지 못했습니다: '+error.message); await loadItems(); rerender(); return false; }
     await sb.from('item_history').insert({item_id:x.id, changed_by:me.name, changes:`삭제${r.delete_requested_by?` (요청: ${r.delete_requested_by})`:''}: ${x.cat||''} / ${x.task||''}`});
   }
   if(old && old.lvl==='P' && kids(old.id).filter(x=>x.id!==r.id).length===0) await sb.from('items').update({lvl:leafLvl(old), updated_by:me.name, updated_at:new Date().toISOString()}).eq('id',old.id);
-  await loadItems(); queueSort(r.sheet); toast(`${r.lvl==='L1'?'카테고리':r.id}를 삭제했습니다.`); closeDrawer();
+  await loadItems(); queueSort(r.sheet); toast(`${r.lvl==='L1'?'카테고리':r.id}를 삭제했습니다.`);
+  return true;
 }
 
 // ---- 담당자 관리 (관리자 전용): staff 목록 + 로그인 계정(members) 연결
@@ -1905,6 +1917,15 @@ async function renderAdmin(){
             <td><select class="q-role">${['member','viewer','admin'].map(k=>`<option value="${k}">${ROLE_KO[k]}</option>`).join('')}</select></td>
             <td class="nw"><button class="btn primary" type="button" data-q="ok">승인</button> <button class="btn danger" type="button" data-q="no">거절</button></td></tr>`).join('')}
           </tbody></table></div>` : '<p class="hist" style="margin:0 0 18px">대기 중인 가입 요청이 없습니다.</p>'}
+        <h2 class="sec">삭제 요청 <span style="font-weight:400;color:var(--muted);font-size:12px">· 팀원이 요청한 업무를 삭제하거나 유지(반려)합니다</span></h2>
+        ${(()=>{ const dq = items.filter(r=>r.delete_requested_at).sort((a,b)=>a.delete_requested_at<b.delete_requested_at?-1:1);
+          return dq.length ? `<div class="tablewrap" style="max-height:none;margin-bottom:18px"><table class="fixed" style="min-width:640px"><colgroup><col style="width:120px"><col><col style="width:20%"><col style="width:170px"></colgroup>
+          <thead><tr><th>위치</th><th>업무</th><th>요청</th><th></th></tr></thead><tbody>
+          ${dq.map(r=>{ const n=desc(r.id).length; return `<tr data-dreq="${r.id}"><td class="mono">${r.sheet==='REQ'?'REQ':'WBS'} ${esc(r.num)}<div class="hist">${r.id}</div></td>
+            <td style="white-space:normal"><button type="button" class="linkbtn" data-open="${r.id}"><b>${esc(titleOf(r))}</b></button>${n?` <span class="chip k-late">하위 ${n}건 포함</span>`:''}<div class="hist">${esc(r.pic||'')}${r.task?' · '+esc(String(r.task).slice(0,60)):''}</div></td>
+            <td style="white-space:normal">${esc(r.delete_requested_by||'')}<div class="hist">${ago(r.delete_requested_at)}</div></td>
+            <td class="nw"><button class="btn danger" type="button" data-dq="del">삭제</button> <button class="btn" type="button" data-dq="keep">유지</button></td></tr>`; }).join('')}
+          </tbody></table></div>` : '<p class="hist" style="margin:0 0 18px">대기 중인 삭제 요청이 없습니다.</p>'; })()}
         <h2 class="sec">회원 관리 <span style="font-weight:400;color:var(--muted);font-size:12px">· 사이트에 로그인할 수 있는 계정 ${MEMBERS.length}명</span></h2>
         <div class="tablewrap" style="max-height:none"><table class="fixed" style="min-width:640px"><colgroup><col style="width:22%"><col><col style="width:18%"><col style="width:180px"></colgroup>
           <thead><tr><th>이름</th><th>이메일</th><th>권한</th><th></th></tr></thead><tbody>
@@ -1928,6 +1949,19 @@ async function renderAdmin(){
       </div>
     </div>`;
   $('adm-staff').onclick = openStaff;
+  el.querySelectorAll('tr[data-dreq] [data-open]').forEach(b => b.onclick = () => openDrawer(b.dataset.open));
+  el.querySelectorAll('tr[data-dreq] [data-dq]').forEach(b => b.onclick = async () => {
+    const r = byId[b.closest('tr').dataset.dreq]; if(!r) return;
+    const n = desc(r.id).length;
+    if(b.dataset.dq==='del'){
+      if(!await confirmBox({title:'이 업무를 삭제할까요?', what:`${r.id} ${titleOf(r)}${n?` · 하위 업무 ${n}건도 함께 삭제`:''} · 되돌릴 수 없어요`, ok:'삭제'})) return;
+      await removeItem(r);
+    } else {
+      if(!await confirmBox({title:'삭제하지 않고 유지할까요?', what:`${r.id} ${titleOf(r)} · ${r.delete_requested_by||''}님의 삭제 요청을 반려해요`, ok:'유지'})) return;
+      await cancelDelete(r, '반려', false);
+    }
+    renderAdmin();
+  });
   el.querySelectorAll('tr[data-req] [data-q]').forEach(b => b.onclick = async () => {
     const tr=b.closest('tr'), q=REQUESTS.find(x=>x.email===tr.dataset.req); if(!q) return;
     if(b.dataset.q==='no'){
