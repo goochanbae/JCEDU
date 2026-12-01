@@ -638,3 +638,18 @@ input[type=date].bad{border-color:var(--bad,#e5484d)!important;background:#fff5f
 .sh-tag{display:inline-block;font-size:10.5px;font-weight:700;line-height:1;padding:3px 6px;border-radius:5px;margin-right:6px;vertical-align:2px;letter-spacing:.02em}
 .sh-tag.wbs{background:#eef2ff;color:#3046b8}
 .sh-tag.req{background:#fff1e6;color:#b4500e}
+
+/* 업무 상세: 하위 추가 / 복사 버튼 줄 */
+.d-addrow{display:flex;flex-wrap:wrap;gap:8px;align-self:flex-start}
+.d-addrow .addbtn{margin:0}
+/* 업무 복사 창 */
+.copy-modal{width:min(440px,calc(100vw - 32px));display:flex;flex-direction:column;gap:10px}
+.copy-modal .field{display:flex;flex-direction:column;gap:4px;min-width:0}
+.copy-modal .field label{font-size:12px;color:var(--muted);font-weight:600}
+.copy-modal input[type=text],.copy-modal input:not([type]),.copy-modal input[type=date]{border:1px solid var(--line);border-radius:10px;padding:9px 11px;font:inherit;background:#fff;min-width:0}
+.cp-shift{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+.cp-shift span{margin-right:2px;font-weight:600}
+.cp-shift .chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:5px 11px;font:inherit;font-size:12px;color:var(--ink);cursor:pointer}
+.cp-shift .chip:hover{border-color:var(--ink)}
+.cp-dates{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.copy-modal .acts{margin-top:4px}

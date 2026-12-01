@@ -162,9 +162,17 @@ $('signupForm').addEventListener('submit', async e => {
   if(!data.session){ swap(false); $('loginMsg').className='msg'; $('loginMsg').textContent='가입 요청을 접수했습니다. 관리자가 승인한 뒤 로그인하세요.'; }
   // 세션이 있으면 onAuthStateChange → enter()가 승인 대기 화면을 보여줌
 });
-$('deniedLogout').addEventListener('click', ()=>sb.auth.signOut());
+// 로그아웃: 서버 호출이 실패해도(엣지 추적 방지·세션 만료·네트워크) 이 브라우저의 로그인 정보를 확실히 지우고 새로고침
+async function logout(btn){
+  if(btn){ btn.disabled = true; btn.textContent = '로그아웃 중…'; }
+  try{ await Promise.race([ sb.auth.signOut({ scope:'local' }), new Promise(r=>setTimeout(r, 2500)) ]); }catch(e){}
+  try{ for(const k of Object.keys(localStorage)) if(/^sb-.*-auth-token/.test(k) || k==='supabase.auth.token') localStorage.removeItem(k); }catch(e){}
+  try{ for(const k of Object.keys(sessionStorage)) if(/^sb-/.test(k)) sessionStorage.removeItem(k); }catch(e){}
+  location.replace(location.pathname + location.search);
+}
+$('deniedLogout').addEventListener('click', e=>logout(e.currentTarget));
 $('deniedRetry').addEventListener('click', async ()=>{ const { data:{ session } } = await sb.auth.getSession(); if(session) await enter(session); else showOnly('loginView'); });
-$('logoutBtn').addEventListener('click', ()=>sb.auth.signOut());
+$('logoutBtn').addEventListener('click', e=>logout(e.currentTarget));
 $('accountBtn').addEventListener('click', ()=>openAccount());
 
 async function enter(session){
@@ -422,6 +430,58 @@ function renderWeekly(){
 }
 
 // ---------------- 확인 창 (실수 방지). 확인이면 true
+// ---- 업무 복사: 같은 상위 아래에 복사본 생성 (루틴 반복 등록용). 날짜는 원하는 만큼 옮기고, 하위 업무도 함께 복사 가능
+const COPY_FIELDS = ['cat','task','output','link','brand','cyc','pic','bak','kind','note','memo','is_milestone','kpi_target','req_text'];
+function shiftIso(v, n){ const d = pd(v); return d ? iso(addDays(d, n)) : null; }
+function copyItem(r){
+  const kidsN = desc(r.id).length, len = (pd(r.start_date)&&pd(r.end_date)) ? Math.round((pd(r.end_date)-pd(r.start_date))/DAY) : 0;
+  const back = document.createElement('div'); back.className='modal-back';
+  back.innerHTML = `<form class="modal copy-modal" role="dialog" aria-modal="true" aria-labelledby="cp-t" novalidate>
+    <h3 id="cp-t">업무 복사</h3><div class="what">${esc(r.id)} ${esc(titleOf(r))}</div>
+    <div class="field"><label for="cp-name">업무명</label><input id="cp-name" value="${esc(r.cat||'')}" maxlength="200"></div>
+    <div class="cp-shift" role="group" aria-label="날짜 옮기기"><span>날짜 옮기기</span>
+      <button type="button" class="chip" data-sh="0">그대로</button><button type="button" class="chip" data-sh="1">+1일</button><button type="button" class="chip" data-sh="7">+1주</button><button type="button" class="chip" data-sh="14">+2주</button><button type="button" class="chip" data-sh="m1">+1개월</button>${len?`<button type="button" class="chip" data-sh="len">바로 다음 기간</button>`:''}</div>
+    <div class="cp-dates"><div class="field"><label for="cp-start">Start</label><input id="cp-start" data-dl="시작일" type="date" value="${r.start_date||''}"></div>
+      <div class="field"><label for="cp-end">End</label><input id="cp-end" data-dl="종료일" type="date" value="${r.end_date||''}"></div></div>
+    <div class="date-err" id="cp-err" role="alert" hidden></div>
+    ${kidsN?`<label class="chk-inline"><input type="checkbox" id="cp-kids" checked> 하위 업무 ${kidsN}건도 같이 복사 (날짜도 같은 만큼 옮김)</label>`:''}
+    <p class="hist" style="margin:6px 0 0">상태는 '예정', 진척률은 0%로 시작해요. 댓글·이력은 복사하지 않아요.</p>
+    <div class="acts"><button class="btn" type="button" data-r="0">취소</button><button class="btn primary" type="submit">복사</button></div></form>`;
+  document.body.appendChild(back);
+  const close = () => { document.removeEventListener('keydown', key, true); back.remove(); };
+  const key = e => { if(e.key==='Escape'){ e.stopPropagation(); e.preventDefault(); close(); } };
+  document.addEventListener('keydown', key, true);
+  back.addEventListener('click', e => { if(e.target===back || e.target.closest('[data-r="0"]')) close(); });
+  const S=$('cp-start'), E=$('cp-end');
+  back.querySelectorAll('[data-sh]').forEach(b => b.onclick = () => {
+    const v=b.dataset.sh;
+    const mv = x => { if(!x) return ''; if(v==='m1'){ const d=pd(x); const m=new Date(d.getFullYear(), d.getMonth()+1, d.getDate()); if(m.getDate()!==d.getDate()) m.setDate(0); return iso(m); } return shiftIso(x, v==='len' ? len+1 : Number(v)); };
+    S.value = mv(r.start_date); E.value = mv(r.end_date); S.dispatchEvent(new Event('input'));
+  });
+  bindDateCheck([['cp-start','cp-end']], $('cp-err'));
+  $('cp-name').focus(); $('cp-name').select();
+  back.querySelector('form').onsubmit = async e => {
+    e.preventDefault();
+    const name = $('cp-name').value.trim(); if(!name){ toast('업무명을 입력하세요.'); $('cp-name').focus(); return; }
+    const ns = S.value||null, ne = E.value||null;
+    if(ns && ne && ns>ne){ toast('시작일이 종료일보다 늦어요. 날짜를 확인하세요.'); return; }
+    const base = r.start_date || r.end_date, nb = r.start_date ? ns : ne;
+    const delta = base && nb ? Math.round((pd(nb)-pd(base))/DAY) : 0;
+    const btn = back.querySelector('[type=submit]'); btn.disabled = true; btn.textContent = '복사하는 중…';
+    const stOf = sd => sd && sd <= iso(today) ? 'In Progress' : 'Planned';
+    const fieldsOf = (x, over) => { const f = {}; COPY_FIELDS.forEach(k => { if(x[k]!=null) f[k] = x[k]; }); return {...f, st:stOf(over.start_date), prog:x.kind==='goal'?null:0, ...over}; };
+    const newId = await insertUnder(r.parent, fieldsOf(r, {cat:name, start_date:ns, end_date:ne}), `업무 복사 (원본 ${r.id})`);
+    if(!newId){ btn.disabled=false; btn.textContent='복사'; return; }
+    let n = 0;
+    if($('cp-kids') && $('cp-kids').checked){
+      const walk = async (src, dst) => { for(const k of kids(src.id)){ const sd = shiftIso(k.start_date, delta), ed = shiftIso(k.end_date, delta);
+        const id = await insertUnder(dst, fieldsOf(k, {start_date:sd, end_date:ed}), `업무 복사 (원본 ${k.id})`); if(id){ n++; await walk(k, id); } } };
+      await walk(r, newId);
+    }
+    close(); toast(`${newId}로 복사했어요${n?` (하위 업무 ${n}건 포함)`:''}.`);
+    await loadItems(); openDrawer(newId);
+  };
+}
 function confirmBox({title, what='', from, to, ok='변경', cancel='취소'}){
   return new Promise(res => {
     const back = document.createElement('div'); back.className='modal-back';
@@ -653,12 +713,8 @@ function focusRank(r){
   if(c==='지연') return [0, e.getTime()];
   return [e?1:3, e?e.getTime():9e15];
 }
-async function loadChecks(){
-  const { data, error } = await sb.from('item_checks').select('*').order('sort_order');
-  CHECKS = {};
-  if(error) return;   // 005 마이그레이션 전이면 체크리스트 없이 동작
-  for(const c of data){ (CHECKS[c.item_id] ||= []).push(c); }
-}
+// 체크리스트 기능은 사용이 적어 화면에서 뺐음 (DB의 item_checks 테이블은 남겨 둠). ckStat은 항상 0건
+async function loadChecks(){ CHECKS = {}; }
 
 // 목록에서 바로 바꾸기 (상태·진척률·메모). 변경 이력에 자동 기록
 async function quickUpdate(r, patch){
@@ -860,7 +916,6 @@ function openQuickAdd(){
         <div class="field full"><label for="qa-parent">위치 (WBS 상위 항목)</label><select id="qa-parent">${placeOptions('WBS')}</select></div>
         <div class="field"><label for="qa-pic">PIC</label><select id="qa-pic">${PEOPLE.map(p=>`<option ${p===me.name?'selected':''}>${esc(p)}</option>`).join('')}</select></div>
         <div class="field"><label for="qa-bak">Backup</label><select id="qa-bak"><option value=""></option>${PEOPLE.filter(p=>p!=='전원').map(p=>`<option>${esc(p)}</option>`).join('')}</select></div>
-        <div class="field full"><label for="qa-checks">체크리스트 (선택, 한 줄에 하나 · 있으면 진척률 자동 계산)</label><textarea id="qa-checks" placeholder="원고 1&#10;원고 2&#10;원고 3&#10;원고 4"></textarea></div>
       </div>
       <div class="hist" id="qa-msg"></div>
     </form>
@@ -876,14 +931,9 @@ function openQuickAdd(){
     if(!name){ $('qa-msg').textContent='업무명을 입력하세요.'; return; }
     if(!parent){ $('qa-msg').textContent='위치를 고르세요.'; return; }
     if(s && en && en<s){ $('qa-msg').textContent=`시작일(${fmtD(pd(s))})이 마감일(${fmtD(pd(en))})보다 늦어요. 날짜를 확인하세요.`; toast('시작일이 마감일보다 늦어요.'); $('qa-end').focus(); return; }
-    const lines = $('qa-checks').value.split('\n').map(x=>x.trim()).filter(Boolean).slice(0,50);
     $('qa-save').disabled = true;
     const id = await insertUnder(parent, {cat:name, kind:$('qa-kind').value, cyc:$('qa-kind').value==='R'?'반복':'단발', brand:$('qa-brand').value, pic:$('qa-pic').value||me.name, bak:$('qa-bak').value||null, start_date:s, end_date:en, prog:lines.length?0:null}, '업무 등록');
     if(!id){ $('qa-save').disabled=false; return; }
-    if(lines.length){
-      const { error } = await sb.from('item_checks').insert(lines.map((t,i)=>({item_id:id, text:t, sort_order:i+1})));
-      if(error) toast('체크리스트는 저장하지 못했어요: '+error.message); else await loadChecks();
-    }
     closeDrawer(); toast(`${id} 업무를 등록했어요.`);
   };
 }
@@ -908,54 +958,6 @@ async function insertUnder(parentId, fields, label){
   await sb.from('item_history').insert({item_id:id, changed_by:me.name, changes:`${label||'업무 추가'} (${p.cat} 하위)`});
   items.push(norm(data[0])); index(); queueSort(p.sheet);
   return id;
-}
-
-// ---- 체크리스트 (업무 상세 안). 체크 비율 = 진척률
-function checksHtml(r){
-  const a = CHECKS[r.id]||[], ed = owns(r);
-  return `<div class="subhead">체크리스트 ${a.length?`<span class="hist" style="display:inline;font-weight:400">${a.filter(c=>c.done).length}/${a.length} · 진척률 자동 계산</span>`:''}</div>
-    <div class="checks" id="d-checks">${a.map(c=>`<div class="ck" data-ck="${c.id}"><input type="checkbox" ${c.done?'checked':''} ${ed?'':'disabled'} aria-label="${esc(c.text)} 완료"><span class="${c.done?'done':''}">${esc(c.text)}</span>${ed?`<button type="button" class="iconbtn sm" data-ckdel aria-label="${esc(c.text)} 삭제">×</button>`:''}</div>`).join('')}
-    ${ed?`<form class="ck-add" id="d-ckadd"><input maxlength="120" placeholder="할 일 추가 후 Enter" aria-label="체크리스트 항목 추가"><button class="btn" type="submit">추가</button></form>`:(a.length?'':'<div class="hist">없음</div>')}</div>`;
-}
-async function syncProgFromChecks(r, note){
-  const a = CHECKS[r.id]||[];
-  const prog = a.length ? Math.round(a.filter(c=>c.done).length/a.length*100)/100 : r.prog;
-  const ok = await quickUpdate(r, {prog});
-  if(note) await sb.from('item_history').insert({item_id:r.id, changed_by:me.name, changes:note});
-  return ok;
-}
-function bindChecks(r){
-  const box = $('d-checks'); if(!box) return;
-  box.addEventListener('change', async e => {
-    const row = e.target.closest('[data-ck]'); if(!row) return;
-    const c = (CHECKS[r.id]||[]).find(x=>String(x.id)===row.dataset.ck); if(!c) return;
-    const { error } = await sb.from('item_checks').update({done:e.target.checked}).eq('id',c.id);
-    if(error){ toast('저장하지 못했어요: '+error.message); e.target.checked=!e.target.checked; return; }
-    c.done = e.target.checked;
-    await syncProgFromChecks(r, `체크리스트: ${c.text} ${c.done?'완료':'완료 취소'}`);
-    openDrawer(r.id);
-  });
-  box.addEventListener('click', async e => {
-    const del = e.target.closest('[data-ckdel]'); if(!del) return;
-    const row = del.closest('[data-ck]'); const c = (CHECKS[r.id]||[]).find(x=>String(x.id)===row.dataset.ck);
-    const { error } = await sb.from('item_checks').delete().eq('id',c.id);
-    if(error){ toast('삭제하지 못했어요: '+error.message); return; }
-    CHECKS[r.id] = CHECKS[r.id].filter(x=>x!==c);
-    if(!CHECKS[r.id].length) delete CHECKS[r.id];
-    await syncProgFromChecks(r, `체크리스트 삭제: ${c.text}`);
-    openDrawer(r.id);
-  });
-  const add = $('d-ckadd');
-  if(add) add.onsubmit = async e => {
-    e.preventDefault(); const inp = add.querySelector('input'); const t = inp.value.trim(); if(!t) return;
-    const a = CHECKS[r.id]||[];
-    const { data, error } = await sb.from('item_checks').insert({item_id:r.id, text:t, sort_order:(a.length?Math.max(...a.map(x=>x.sort_order)):0)+1}).select();
-    if(error){ toast('추가하지 못했어요: '+error.message); return; }
-    (CHECKS[r.id] ||= []).push(data[0]);
-    await syncProgFromChecks(r, `체크리스트 추가: ${t}`);
-    openDrawer(r.id);
-    setTimeout(()=>{ const i=$('d-ckadd'); if(i) i.querySelector('input').focus(); }, 30);
-  };
 }
 
 // ---------------- 알림 = 모든 변경 사항 피드 (변경 이력 + 댓글). 분류별로 걸러 보기
@@ -1533,7 +1535,6 @@ async function openDrawer(id, tab){
       ${r.delete_requested_at?`<div class="calc"><div style="background:var(--bad-soft);color:var(--bad)">삭제 대기 · ${esc(r.delete_requested_by||'')} 요청 · ${new Date(r.delete_requested_at).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}${me.role==='admin'?' · 아래에서 승인하거나 반려하세요':' · 관리자 승인 후 삭제됩니다'}</div></div>`:''}
       ${ro && canEdit()?`<div class="calc"><div style="background:var(--hold-soft)">${grp?'카테고리는 관리자나 만든 사람만 고칠 수 있어요.':`보기 전용이에요. 담당자(PIC·Backup)나 등록한 사람${r.created_by?`(${esc(r.created_by)})`:''}만 수정할 수 있어요.`}</div></div>`:''}
       ${isTask(r)?`<div class="calc"><div>D-day <b>${ddTxt(d)||'–'}</b></div><div>일정 체크 ${chkChip(c)||'–'}</div><div>오늘까지 계획 <b>${pct(m)}</b></div></div>`:''}
-      ${isTask(r)?checksHtml(r):''}
       <fieldset ${ro?'disabled':''} style="border:0;padding:0;margin:0;display:flex;flex-direction:column;gap:12px">
       <div class="fgrid">
         <div class="field full"><label for="f-cat">${grp?'카테고리 이름':'Category'}</label><input id="f-cat" value="${esc(r.cat||'')}"></div>
@@ -1556,7 +1557,7 @@ async function openDrawer(id, tab){
         <div class="field full"><label for="f-memo">최근 메모 (오늘 한 일·막힌 점)</label><input id="f-memo" maxlength="200" value="${esc(r.memo||'')}"></div>
         <div class="field full"><label for="f-note">비고</label><textarea id="f-note">${esc(r.note||'')}</textarea></div>`}
       </div>${kpi}${req}</fieldset>
-      ${!grp && canEdit() && depthOf(r) < MAX_DEPTH ? `<button class="addbtn" type="button" id="d-addchild" style="align-self:flex-start;margin:0">+ 이 업무 아래에 ${DEPTH_KO[depthOf(r)+1]} 추가</button>`:''}
+      ${!grp && canEdit() ? `<div class="d-addrow">${depthOf(r) < MAX_DEPTH ? `<button class="addbtn" type="button" id="d-addchild">+ 이 업무 아래에 ${DEPTH_KO[depthOf(r)+1]} 추가</button>`:''}<button class="addbtn" type="button" id="d-copy" title="같은 위치에 복사본을 만들어요 (루틴 반복 등록용)">⧉ 업무 복사</button></div>`:''}
       </div>
       ${grp?'':`<div class="dpane" data-pane="cmt">${commentsHtml(r)}</div>`}
       <div class="dpane" data-pane="daily"><div class="cmts" id="d-daily"><div class="hist">불러오는 중…</div></div></div>
@@ -1585,7 +1586,7 @@ async function openDrawer(id, tab){
   if($('d-req')) $('d-req').onclick=()=>requestDelete(r);
   if($('d-unreq')) $('d-unreq').onclick=()=>cancelDelete(r, me.role==='admin'?'반려':'요청 취소');
   if($('d-addchild')) $('d-addchild').onclick=()=>addItem(r.id);
-  if(isTask(r)) bindChecks(r);
+  if($('d-copy')) $('d-copy').onclick=()=>copyItem(r);
   if(!grp){ bindComments(r); loadComments(r); }
   rerender();
   const { data, error } = await sb.from('item_history').select('changed_at,changed_by,changes').eq('item_id',id).order('changed_at',{ascending:false}).limit(50);
