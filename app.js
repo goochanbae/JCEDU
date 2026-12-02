@@ -945,13 +945,19 @@ function openQuickAdd(){
   };
 }
 // 상위 항목 아래에 새 업무 추가 (번호·순서·계층 자동). 성공하면 새 id
+// 새 ID: 화면에 있는 목록이 아니라 DB에서 가장 큰 번호를 직접 확인 (다른 팀원이 방금 만든 ID와 겹치지 않게)
+async function nextId(prefix){
+  const { data } = await sb.from('items').select('id').like('id', prefix+'%');
+  const nums = [...(data||[]), ...items].map(r=>r.id).filter(x=>x.startsWith(prefix)).map(x=>parseInt(x.slice(prefix.length),10)).filter(n=>!isNaN(n));
+  return (nums.length ? Math.max(...nums) : 0) + 1;
+}
+const isDupKey = e => e && (e.code==='23505' || /duplicate key/i.test(e.message||''));
 async function insertUnder(parentId, fields, label){
   const p = byId[parentId]; if(!p){ toast('위치를 찾지 못했어요. 새로고침 후 다시 시도하세요.'); return null; }
   { const dErr = rangeErr(fields); if(dErr){ toast(dErr); return null; } }
   if(depthOf(p) >= MAX_DEPTH){ toast(`세부 업무 아래에는 더 넣을 수 없어요 (최대 ${MAX_DEPTH}단계).`); return null; }
   const sheet = p.sheet, pref = sheet==='WBS'?'W':'R';
-  const nums = items.filter(r=>r.id.startsWith(pref+'-')).map(r=>parseInt(r.id.slice(2),10)).filter(n=>!isNaN(n));
-  const id = `${pref}-${String((nums.length?Math.max(...nums):0)+1).padStart(3,'0')}`;
+  let id = `${pref}-${String(await nextId(pref+'-')).padStart(3,'0')}`;
   const sib = kids(parentId);
   const lastNum = sib.length ? Math.max(...sib.map(s=>parseInt(String(s.num).split('.').pop(),10)||0)) : 0;
   const tail = [p, ...desc(parentId)].reduce((a,b)=>b.sort_order>a.sort_order?b:a);
@@ -959,7 +965,11 @@ async function insertUnder(parentId, fields, label){
   const row = {id, sheet, num:`${p.num}.${lastNum+1}`, lvl:p.lvl==='L1'?'T':'C', parent:parentId, cyc:'단발', kind:'P', st:'Planned', w:0,
     sort_order: next ? (tail.sort_order+next.sort_order)/2 : tail.sort_order+1, updated_by:me.name, updated_at:new Date().toISOString(), ...fields};
   if(!row.pic) row.pic = me.name; if(!row.brand) row.brand = p.brand||'공통';
-  const { data, error } = await sb.from('items').insert(row).select();
+  let { data, error } = await sb.from('items').insert(row).select();
+  for(let t=0; t<3 && isDupKey(error); t++){   // 같은 순간 다른 팀원이 같은 ID를 썼으면 다음 번호로 다시 시도
+    id = row.id = `${pref}-${String(await nextId(pref+'-') + t).padStart(3,'0')}`;
+    ({ data, error } = await sb.from('items').insert(row).select());
+  }
   if(error){ toast('등록하지 못했어요: '+error.message); return null; }
   if(p.lvl==='T' || p.lvl==='C'){ await sb.from('items').update({lvl:'P', updated_by:me.name, updated_at:new Date().toISOString()}).eq('id',p.id); p.lvl='P'; }
   await sb.from('item_history').insert({item_id:id, changed_by:me.name, changes:`${label||'업무 추가'} (${p.cat} 하위)`});
@@ -1758,14 +1768,14 @@ function bindRowDrag(tbody){
 async function addCategory(sheet){
   const g = items.filter(r=>r.sheet===sheet && r.lvl==='L1');
   const maxNum = g.length ? Math.max(...g.map(x=>parseInt(x.num,10)||0)) : 0;
-  const ids = items.filter(r=>r.id.startsWith(sheet+'-G')).map(r=>parseInt(r.id.slice(sheet.length+2),10)).filter(n=>!isNaN(n));
-  const id = `${sheet}-G${(ids.length?Math.max(...ids):0)+1}`;
+  let id = `${sheet}-G${await nextId(sheet+'-G')}`;
   const inSheet = items.filter(r=>r.sheet===sheet);
   const tail = inSheet.length ? inSheet.reduce((a,b)=>b.sort_order>a.sort_order?b:a) : null;
   const next = tail ? items.filter(x=>x.sort_order>tail.sort_order).sort((a,b)=>a.sort_order-b.sort_order)[0] : null;
   const sort_order = !tail ? 1 : next ? (tail.sort_order+next.sort_order)/2 : tail.sort_order+10;
   const row = {id, sheet, num:String(maxNum+1), lvl:'L1', parent:null, cat:'새 카테고리', w:0, sort_order, updated_by:me.name, updated_at:new Date().toISOString()};
-  const { data, error } = await sb.from('items').insert(row).select();
+  let { data, error } = await sb.from('items').insert(row).select();
+  if(isDupKey(error)){ id = row.id = `${sheet}-G${await nextId(sheet+'-G')}`; ({ data, error } = await sb.from('items').insert(row).select()); }
   if(error){ toast('카테고리를 추가하지 못했습니다: '+error.message); return; }
   await sb.from('item_history').insert({item_id:id, changed_by:me.name, changes:'카테고리 추가'});
   items.push(norm(data[0])); index();
