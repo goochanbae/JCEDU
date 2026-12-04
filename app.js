@@ -233,7 +233,9 @@ async function loadStaff(){
   refreshPeople();
 }
 function refreshPeople(){
-  PEOPLE = [...STAFF.filter(x=>x.active).map(x=>x.name), '전원'];
+  // '대표' 권한 계정은 팀원이 아니므로 담당자 목록·업무 분장 카드에서 뺌
+  const ceo = new Set((MEMBERS||[]).filter(m=>m.role==='ceo').flatMap(m=>[String(m.email||'').toLowerCase(), m.name]));
+  PEOPLE = [...STAFF.filter(x=>x.active && !ceo.has(String(x.email||'').toLowerCase()) && !ceo.has(x.name)).map(x=>x.name), '전원'];
   const at = $('adminTab'); if(at) at.classList.toggle('hidden', !(me && me.role==='admin'));
 }
 function norm(r){ for(const k of ['w','prog','kpi_target','kpi_actual','sort_order']) if(r[k]!=null) r[k]=Number(r[k]); return r; }
@@ -1893,7 +1895,7 @@ async function saveStaff(){
       }
     }
     if(log.length) await sb.from('item_history').insert({item_id:'STAFF', changed_by:me.name, changes:log.join(' / ')});
-    const { data:mem } = await sb.from('members').select('email,name,role').order('name'); MEMBERS = mem||MEMBERS;
+    const { data:mem } = await sb.from('members').select('email,name,role').order('name'); MEMBERS = mem||MEMBERS; refreshPeople();
     await loadStaff(); await loadItems();
     toast('담당자 목록을 저장했습니다.'); closeDrawer();
   }catch(e){
@@ -1909,7 +1911,7 @@ async function renderAdmin(){
     sb.from('members').select('email,name,role').order('name'),
     sb.from('item_history').select('item_id,changed_at,changed_by,changes').order('changed_at',{ascending:false}).limit(30)
   ]);
-  MEMBERS = mem || MEMBERS;
+  MEMBERS = mem || MEMBERS; refreshPeople();
   await loadRequests();
   // 가입 요청자 ↔ 담당자 연결: 같은 이름의 담당자가 있으면 기본 선택, 없으면 새 담당자로 등록
   const staffOpts = q => { const hit = STAFF.find(s=>s.name===q.name && !s.email);
