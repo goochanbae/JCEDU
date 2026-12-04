@@ -762,3 +762,8 @@ input[type=date].bad{border-color:var(--bad,#e5484d)!important;background:#fff5f
 .rn-detail .rn-list{flex:1 1 auto;min-height:120px;overflow-y:auto;overscroll-behavior:contain;margin-right:-8px;padding-right:8px;border-top:1px solid var(--line)}
 .rn-detail>*:not(.rn-list){flex:none}
 @media (max-width:900px){ .rn-detail{max-height:70vh} }
+/* 넓은 화면: 선택한 업무 창의 아래 끝 = 왼쪽(브랜드별 표 + 공통 운영 업무)의 아래 끝. 목록은 창 안에서 스크롤 */
+@media (min-width:1001px){
+  .rn-main{align-items:stretch}
+  .rn-detail{position:static;max-height:none;align-self:stretch;contain:size;min-height:420px}
+}
