@@ -120,7 +120,7 @@ function bindDateCheck(pairs, msgEl){
   for(const [a,b] of pairs) for(const id of [a,b]){ const el=$(id); if(el){ el.addEventListener('input',run); el.addEventListener('change',run); } }
   run(); return run;
 }
-function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.toggle('err', /못했|못 |늦어요|빨라요|오류|없어요|입력하세요|고르세요|수 없|확인하세요/.test(msg)); t.classList.add('on'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('on'), Math.max(2600, Math.min(6000, msg.length*90))); }
+function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.toggle('err', /못했|못 |늦어요|빨라요|오류|없어요|입력하세요|고르세요|수 없/.test(msg)); t.classList.add('on'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('on'), Math.max(2600, Math.min(6000, msg.length*90))); }
 function showOnly(id){ for(const v of ['loginView','deniedView','appView']) $(v).classList.toggle('hidden', v!==id); }
 
 // ---------------- auth
@@ -176,6 +176,7 @@ $('deniedLogout').addEventListener('click', e=>logout(e.currentTarget));
 $('deniedRetry').addEventListener('click', async ()=>{ const { data:{ session } } = await sb.auth.getSession(); if(session) await enter(session); else showOnly('loginView'); });
 $('logoutBtn').addEventListener('click', e=>logout(e.currentTarget));
 $('accountBtn').addEventListener('click', ()=>openAccount());
+$('helpBtn').addEventListener('click', ()=>openHelp(current()));
 
 async function enter(session){
   const email = session.user.email;
@@ -2099,7 +2100,8 @@ const teamNames = () => PEOPLE.filter(p=>p!=='전원');
 const pColor = n => { if(!n) return '#8a8f98'; const i = teamNames().indexOf(n); return RNR_COLORS[(i<0?teamNames().length:i) % RNR_COLORS.length]; };
 const pShort = n => !n ? '?' : n.length>=3 ? n.slice(1) : n;
 const isOpenSt = r => r.st!=='Completed' && r.st!=='Canceled';
-const brandCol = b => { b = b||''; const m=b.includes('메디원'), y=b.includes('유프관'); return m&&!y ? '메디원' : y&&!m ? '유프관' : '공통'; };
+// 브랜드 칸: 메디원 / 유프관 / 기타 브랜드(아임이그잼·인노트·제이콘 등) / 공통(공통·기타·두 브랜드 함께·빈 값)
+const brandCol = b => { b = b||''; if(b && !['공통','기타','메디원','유프관','메디원&유프관'].includes(b)) return '기타 브랜드'; const m=b.includes('메디원'), y=b.includes('유프관'); return m&&!y ? '메디원' : y&&!m ? '유프관' : '공통'; };
 // 연결된 항목(그 자신 + 하위 전체) 중 진행 중인 실무(목표형 제외). brand를 주면 그 브랜드 칸 것만
 function rnrItems(cats, brand){
   const m = new Map();
@@ -2128,17 +2130,18 @@ function renderRnr(force){
     for(const r of R.rows){ const bs=brands.filter(b=>r.cells?.[b]?.owner===n); if(!bs.length) continue;
       const named=[...new Set(bs.map(b=>cellName(r,b)).filter(Boolean))], plain=bs.filter(b=>!cellName(r,b));
       named.forEach(x=>out.push(x));
-      if(plain.length) out.push(plain.length===brands.length ? r.label : `${plain.filter(b=>b!=='공통').join('·')||'공통'} ${r.label}`); }
+      const assigned=brands.filter(b=>r.cells?.[b]?.owner && !cellName(r,b)).length;   // 미정 칸은 빼고 비교
+      if(plain.length) out.push(plain.length===assigned ? r.label : `${plain.filter(b=>b!=='공통').join('·')||'공통'} ${r.label}`); }
     return [...new Set([...out, ...R.commons.filter(c=>c.owner===n).map(c=>c.label)])]; };
   // 카드 숫자를 누르면 그 목록이 오른쪽 패널에
-  const METRIC = { open:['진행 중', a=>a], week:['7일 내 마감', a=>a.filter(r=>r.end_date && r.end_date>=iso(today) && r.end_date<=wk)], nodate:['일정 미정', a=>a.filter(r=>!r.end_date)], req:['대표님 요청', a=>a.filter(r=>r.sheet==='REQ')] };
+  const METRIC = { open:['진행 중', a=>a], week:['7일 내 마감', a=>a.filter(r=>r.end_date && r.end_date>=iso(today) && r.end_date<=wk)], nodate:['일정 미정', a=>a.filter(r=>!r.end_date)], review:['컨펌 대기', a=>a.filter(r=>r.st==='Review')], req:['대표님 요청', a=>a.filter(r=>r.sheet==='REQ')] };
   const people = teamNames().map(n=>{ const a=mine(n), m={}; for(const k in METRIC) m[k]=METRIC[k][1](a).length; return { n, ...m, areas:areasOf(n) }; });
   const isSel = (t,id,b) => S.t===t && S.id===id && ((t!=='cell'&&t!=='person') || S.b===b);
   const cellBtn = (row, b) => { const c=(row.cells||{})[b]||{}, own=c.owner||'', n=cellItems(row, b).length, on=isSel('cell',row.id,b);
     return `<button type="button" class="rn-cell${on?' on':''}${own?'':' none'}" data-rn="cell|${esc(row.id)}|${esc(b)}" aria-pressed="${on}">${avatar(own)}<span class="rn-ct"><b>${own?esc(own):'미정'}</b><span>${esc(c.note||'')}${n?`${c.note?' · ':''}진행 ${n}`:''}</span></span></button>`; };
   // 선택한 칸의 세부
   let selTitle='', selOwner='', selNote='', list=[], scopeNote='', allBtn='';
-  if(S.t==='person'){ const mk=METRIC[S.b]||METRIC.open; selTitle=`${S.id} · ${mk[0]}`; selOwner=S.id; selNote=S.b==='nodate'?'마감일이 정해지지 않은 진행 중 업무예요.':'진행 중인 업무 (목표형 제외)'; list=mk[1](mine(S.id)).sort((x,y)=>(x.end_date||'9999')<(y.end_date||'9999')?-1:1); }
+  if(S.t==='person'){ const mk=METRIC[S.b]||METRIC.open; selTitle=`${S.id} · ${mk[0]}`; selOwner=S.id; selNote=S.b==='nodate'?'마감일이 정해지지 않은 진행 중 업무예요.':S.b==='review'?'담당자가 끝내고 확인(컨펌)을 기다리는 업무예요.':'진행 중인 업무 (목표형 제외)'; list=mk[1](mine(S.id)).sort((x,y)=>(x.end_date||'9999')<(y.end_date||'9999')?-1:1); }
   else if(S.t==='common'){ const c=R.commons.find(x=>x.id===S.id)||R.commons[0]; if(c){ selTitle=c.label; selOwner=c.owner; selNote=c.note; list=rnrItems(c.cats); } }
   else { const row=R.rows.find(x=>x.id===S.id)||R.rows[0]; if(row){ const b=S.t==='cell'?S.b:null; selTitle = b ? (cellName(row,b) || `${b==='공통'?'공통':b} ${row.label}`) : `${row.label} (전체)`;
     const c=b?((row.cells||{})[b]||{}):{}; selOwner=b?c.owner:''; selNote=b?c.note:(row.sub||''); list=b?cellItems(row, b):rnrItems(row.cats);
@@ -2155,12 +2158,12 @@ function renderRnr(force){
     <section class="rn-people" aria-label="팀원 현황">${people.map(p=>`
       <div class="rn-card"><div class="rn-who">${avatar(p.n,48)}<div><b>${esc(p.n)}</b><span>메인 ${p.areas.length}개 영역</span></div></div>
         <div class="rn-tags">${p.areas.map(a=>`<span>${esc(a)}</span>`).join('')||'<span class="none">지정된 영역 없음</span>'}</div>
-        <div class="rn-nums">${Object.keys(METRIC).map(k=>{ const on=isSel('person',p.n,k)&&S.b===k; return `<button type="button" class="rn-num${on?' on':''}" data-rn="person|${esc(p.n)}|${k}" aria-pressed="${on}" title="${METRIC[k][0]} 목록 보기"><b class="${k==='nodate'&&p[k]?'warn':''}">${p[k]}</b><span>${METRIC[k][0]}</span></button>`; }).join('')}</div></div>`).join('')}
+        <div class="rn-nums">${Object.keys(METRIC).map(k=>{ const on=isSel('person',p.n,k)&&S.b===k; return `<button type="button" class="rn-num${on?' on':''}" data-rn="person|${esc(p.n)}|${k}" aria-pressed="${on}" title="${METRIC[k][0]} 목록 보기"><b class="${(k==='nodate'||k==='review')&&p[k]?'warn':''}">${p[k]}</b><span>${METRIC[k][0]}</span></button>`; }).join('')}</div></div>`).join('')}
     </section>
     <div class="rn-main">
       <div class="rn-left">
         ${R.rows.length?`<section class="rn-panel"><h2>브랜드별 메인 담당</h2><p class="rn-sub">예: 메디원 콘텐츠는 누가? → 콘텐츠 줄 × 메디원 칸</p>
-          <div class="rn-scroll"><div class="rn-grid" style="grid-template-columns:150px repeat(${brands.length},minmax(0,1fr))">
+          <div class="rn-scroll"><div class="rn-grid" style="min-width:${150+brands.length*150}px;grid-template-columns:150px repeat(${brands.length},minmax(0,1fr))">
             <span></span>${brands.map(b=>`<b class="rn-colh">${esc(b==='공통'?'공통':b)}</b>`).join('')}
             ${R.rows.map(row=>`<button type="button" class="rn-rowh${isSel('row',row.id)?' on':''}" data-rn="row|${esc(row.id)}" title="이 영역 전체 보기"><b>${esc(row.label)}</b><span>${esc(row.sub||'')}</span></button>${brands.map(b=>cellBtn(row,b)).join('')}`).join('')}
           </div></div></section>`:''}
@@ -2177,6 +2180,9 @@ function renderRnr(force){
         ${allBtn}
       </aside>
     </div>
+    ${(()=>{ const rv=items.filter(r=>isTask(r) && r.st==='Review').sort((x,y)=>(x.end_date||'9999')<(y.end_date||'9999')?-1:1);
+      return `<section class="rn-panel"><h2>컨펌 대기 ${rv.length}건</h2><p class="rn-sub">담당자가 끝내고 확인을 기다리는 업무 · 눌러서 내용과 댓글 확인</p>
+      ${rv.length?`<div class="rn-reqs">${rv.map(r=>`<button type="button" class="rn-item rn-rv" data-id="${r.id}"><span class="sh-tag ${r.sheet==='REQ'?'req':'wbs'}">${r.sheet==='REQ'?'REQ':'WBS'}</span><span class="rn-it">${esc(titleOf(r))}<small>${esc(r.pic||'담당 없음')}${r.updated_at?` · ${new Date(r.updated_at).toLocaleDateString('ko-KR',{month:'numeric',day:'numeric'})} 요청`:''}</small></span>${dueTxt(r)}</button>`).join('')}</div>`:'<p class="rn-sub" style="margin:0">지금 컨펌을 기다리는 업무가 없어요.</p>'}</section>`; })()}
     <section class="rn-panel"><h2>대표님 요청 진행 현황</h2><p class="rn-sub">진행 중인 대표님 REQ · 마감이 빠른 순</p>
       <div class="rn-reqs">${reqs.map(q=>`<div class="rn-req"><div class="rn-who sm">${avatar(q.n,22)}<b>${esc(q.n)}</b><span>${q.a.length}건</span></div>
         ${q.a.slice(0,5).map(r=>`<button type="button" class="rn-item" data-id="${r.id}"><span class="rn-it">${esc(titleOf(r))}</span>${dueTxt(r)}</button>`).join('')}${q.a.length>5?`<p class="rn-sub">외 ${q.a.length-5}건</p>`:''}</div>`).join('')}
@@ -2249,6 +2255,78 @@ async function openRnrEditor(){
     };
   };
   draw();
+}
+
+// ---------------- 사용 매뉴얼: 화면마다 '사용법' (헤더 버튼 → 지금 보는 화면의 설명부터)
+const HELP = [
+  ['basic','처음 쓰는 분께',`
+    <p>마케팅팀 업무를 한곳에서 등록·관리·보고하는 사이트예요. 업무는 <b>WBS</b>(팀 업무 전체)와 <b>대표님 REQ</b>(대표님이 요청한 업무) 두 표에 들어가고, 나머지 화면은 이 두 표의 내용을 다른 방식으로 보여 줘요.</p>
+    <ul><li><b>권한</b> — 관리자: 모든 기능 · 팀원: 자기 업무(PIC·Backup·등록자) 수정 · 대표: 보기와 댓글 · 보기 전용: 보기만</li>
+    <li><b>업무 하나 = 한 줄</b>. 줄을 누르면 오른쪽에 상세 창이 열려 내용·댓글·일일 기록·변경 이력을 볼 수 있어요.</li>
+    <li><b>유형</b> — P 단발(끝이 있는 일) · R 루틴(반복하는 일) · 목표(상시 역할, 진척률은 하위 업무 평균으로 자동)</li>
+    <li><b>상태</b> — 예정 → 진행 중 → 컨펌 대기 → 완료 (보류·취소). 끝냈지만 확인이 필요하면 '컨펌 대기'로 두세요.</li>
+    <li><b>NEW</b> 표시는 내가 아직 안 본 변경이에요. 상단 <b>알림</b>에서 모든 변경을 분류별로 볼 수 있어요.</li>
+    <li>변경은 실시간으로 모두에게 반영돼요. 새로고침할 필요가 없어요.</li></ul>`],
+  ['my','내 업무',`
+    <p>로그인하면 먼저 보이는 나만의 화면이에요. 내가 PIC이거나 Backup인 업무만 모아 보여 줘요.</p>
+    <ul><li><b>오늘 집중</b> — 지연·마감 임박 순으로 정렬돼요. WBS/REQ 표시로 어느 표의 업무인지 구분해요.</li>
+    <li><b>진척 버튼(0·25·50·75·100)</b>과 상태를 목록에서 바로 바꿀 수 있어요. 바꾸면 변경 이력에 자동 기록돼요.</li>
+    <li><b>+ 업무 등록</b> — 위치를 모르면 '미분류함'에 두세요. 관리자가 자리를 잡아 줘요.</li>
+    <li><b>보드</b> — 카드를 끌어 상태(예정·진행 중·컨펌 대기·완료)를 바꿀 수 있어요.</li>
+    <li>오른쪽 칸: 백업으로 맡은 일, 전원 업무(D-day 순), 소식, 미분류함. 완료한 업무는 아래 '완료한 업무'에 따로 모여요.</li></ul>`],
+  ['rnr','업무 분장',`
+    <p>대표님이 "이 일은 누가 메인인가"를 한눈에 보시는 화면이에요. 대표 권한 계정은 로그인하면 이 화면이 먼저 떠요.</p>
+    <ul><li><b>팀원 카드</b> — 메인으로 맡은 영역과 숫자(진행 중·7일 내 마감·일정 미정·컨펌 대기·대표님 요청). <b>숫자를 누르면</b> 그 목록이 오른쪽에 떠요.</li>
+    <li><b>브랜드별 메인 담당</b> — 줄은 업무 덩어리, 칸은 브랜드. 칸을 누르면 진행 중인 세부 업무가 보여요. 맨 왼쪽 덩어리 이름을 누르면 브랜드 구분 없이 전체가 보여요.</li>
+    <li><b>마케팅팀 공통 업무</b> — 브랜드 구분 없이 한 사람이 메인으로 맡는 일.</li>
+    <li><b>컨펌 대기 · 대표님 요청 진행 현황</b> — 확인을 기다리는 업무와 진행 중인 REQ를 마감 순으로.</li>
+    <li>목록의 업무를 누르면 상세 창이 열려요. 대표 권한은 댓글로 피드백을 남길 수 있어요(@이름으로 알림).</li>
+    <li>덩어리·메인 담당·연결 카테고리는 <b>관리자 → 업무 분장 설정</b>에서 바꿔요. 브랜드 칸은 업무의 '브랜드' 값으로 나뉘니, 브랜드를 정확히 넣어 주세요.</li></ul>`],
+  ['daily','일일보고',`
+    <ul><li><b>작성</b> — 전일 결과 · 금일 업무 · 이슈 · 이번 주 계획. 내 진행 업무가 자동으로 채워져요.</li>
+    <li>전일 결과의 진척률을 고치면 <b>제출할 때 업무 진척률에도 반영</b>돼요.</li>
+    <li><b>제출하기</b> / <b>제출하고 엑셀 내려받기</b>(팀 양식 엑셀) / <b>메신저 문구 복사</b>(제출과 별개)</li>
+    <li><b>팀 보기</b> — 날짜별로 누가 제출했는지, 이슈, 공동 업무 진행을 봐요.</li></ul>`],
+  ['dashboard','팀 현황',`
+    <ul><li>사람별 진행 중 업무량, 지연·임박 업무, 최근 완료한 업무를 봐요.</li>
+    <li>타일(지연·임박·삭제 대기 등)을 누르면 WBS 표가 그 조건으로 걸러져 열려요.</li></ul>`],
+  ['wbs','WBS',`
+    <p>팀 업무 전체 표예요. 카테고리 → 업무 → 세부 업무 → 그 아래까지 <b>3단계</b>로 나눌 수 있어요.</p>
+    <ul><li><b>정렬</b> — 같은 상위 아래에서는 <b>마감일(End)이 빠른 순</b>으로 자동 정렬되고 번호(#)도 다시 매겨져요.</li>
+    <li><b>이동</b> — 줄을 끌어 다른 상위 업무 아래로 옮겨요(확인 창이 떠요). 상세 창 '상위 항목'에서 골라도 되고, 여기서 <b>대표님 REQ로 보내기</b>도 할 수 있어요.</li>
+    <li><b>업무 복사</b> — 상세 창의 ⧉ 업무 복사. 루틴 업무를 '+1주·+1개월·바로 다음 기간'으로 날짜만 옮겨 다시 등록할 때 써요.</li>
+    <li><b>진척률</b> — 상위 업무는 하위 업무 평균(입력 안 한 하위는 0%)으로 자동. 목표 유형은 직접 입력할 수 없어요.</li>
+    <li><b>날짜</b> — 시작일이 종료일보다 늦으면 저장되지 않아요.</li>
+    <li><b>삭제</b> — 팀원은 '삭제 요청', 관리자가 승인하면 삭제돼요.</li>
+    <li>검색은 업무명·내용에서만 찾아요. 열 제목을 끌면 열 순서를 바꿀 수 있고(내 브라우저에만 저장), '열 순서 초기화'로 되돌려요.</li></ul>`],
+  ['req','대표님 REQ',`
+    <ul><li>대표님이 요청한 업무 기록이에요. 사용법은 WBS와 같고, 요청일·보고 기한·보고 완료일·대표님 피드백 칸이 더 있어요.</li>
+    <li>실제 진행 업무가 WBS에 있으면 상세 창 '상위 항목'에서 REQ로 보내 하나로 관리하세요.</li></ul>`],
+  ['weekly','주간 보고',`
+    <ul><li>기준 주를 고르면 그 주의 완료·진행·다음 주 계획이 일일보고와 업무 데이터로 자동 정리돼요.</li>
+    <li>주간 회의 자료로 써요. WBS·REQ 전체 표는 상단 '엑셀 다운로드'로 내려받을 수 있어요.</li></ul>`],
+  ['cal','캘린더',`
+    <ul><li>탭: 캠페인·행사 / 루틴 / 단발 / 전체. 날짜를 누르면 그날 업무가 보여요.</li>
+    <li>마일스톤(◆)은 행사일처럼 하루짜리 기준일이에요. 상세 창에서 '마일스톤'을 체크하면 표시돼요.</li></ul>`],
+  ['gantt','간트',`
+    <ul><li>업무 기간을 막대로 봐요. 마우스 휠(또는 Ctrl+휠)로 기간을 넓히고 좁혀요.</li>
+    <li>막대를 끌면 일정이 바뀌는데, 바꾸기 전에 "언제 → 언제" 확인 창이 떠요.</li></ul>`],
+  ['admin','관리자',`
+    <ul><li><b>가입 요청</b> — 팀원이 회원가입하면 여기서 담당자 연결·권한을 정해 승인해요. 대표님은 '대표' 권한으로 승인하세요.</li>
+    <li><b>삭제 요청</b> — 팀원이 요청한 업무를 삭제하거나 유지(반려)해요.</li>
+    <li><b>업무 분장 설정</b> — 업무 분장 화면의 덩어리 이름, 칸별 메인 담당, 연결할 카테고리를 정해요. 칸에 업무를 따로 연결하면 그 칸의 메모가 팀원 카드에 이름으로 쓰여요.</li>
+    <li><b>회원 관리 · 담당자 편집</b> — 권한 변경, 계정 삭제, PIC·Backup 선택 목록 관리.</li></ul>`]
+];
+function openHelp(key){
+  selId = null;
+  const k = HELP.some(h=>h[0]===key) ? key : 'basic';
+  drawer.innerHTML = `
+    <header><div style="flex:1"><div class="id">사용 매뉴얼</div><h3>${esc(HELP.find(h=>h[0]===k)[1])}</h3></div><button class="btn" type="button" id="hp-close">닫기</button></header>
+    <nav class="hp-tabs" aria-label="매뉴얼 항목">${HELP.map(([id,t])=>`<button type="button" class="hp-tab${id===k?' on':''}" data-hp="${id}" aria-pressed="${id===k}">${esc(t)}</button>`).join('')}</nav>
+    <div class="body hp-body">${HELP.find(h=>h[0]===k)[2]}</div>`;
+  drawer.classList.add('on'); scrim.classList.add('on');
+  $('hp-close').onclick = closeDrawer;
+  drawer.querySelectorAll('[data-hp]').forEach(b => b.onclick = () => openHelp(b.dataset.hp));
 }
 
 // ---------------- excel export
