@@ -194,6 +194,7 @@ async function enter(session){
   }
   MEMBERS = mem;
   await loadStaff();
+  if(me.role==='ceo') ui.wbs.goal = 1;   // 대표 권한: WBS는 처음부터 '목표만 보기(1단계)'
   $('meName').textContent = me.name; $('meRole').textContent = me.role==='admin'?'관리자':me.role==='ceo'?'대표':me.role==='viewer'?'보기 전용':'';
   ui.wbs.mine = false;
   showOnly('appView');
