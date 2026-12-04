@@ -726,3 +726,18 @@ input[type=date].bad{border-color:var(--bad,#e5484d)!important;background:#fff5f
 .rn .rn-av,.rn-av{color:#fff !important}
 .rn-nums{grid-template-columns:repeat(4,minmax(0,1fr))}
 .rn-nums b.warn{color:#8a5a00}
+/* 업무 분장 카드 크게 + 숫자 버튼 */
+.rn-people{grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.rn-card{padding:20px;gap:14px;border-radius:18px}
+.rn-card .rn-who b{font-size:19px}
+.rn-card .rn-who span{font-size:13px}
+.rn-tags span{font-size:13.5px;padding:4px 10px;font-weight:600}
+.rn-nums{gap:4px;padding-top:12px}
+.rn-num{font:inherit;background:none;border:1px solid transparent;border-radius:10px;padding:6px 6px;display:flex;flex-direction:column;gap:2px;text-align:left;cursor:pointer;color:var(--ink)}
+.rn-num:hover{border-color:var(--line);background:var(--surface-soft)}
+.rn-num.on{border-color:var(--ink);background:#ecfff6}
+.rn-num b{font-size:26px;line-height:1.1}
+.rn-num span{font-size:12.5px;color:var(--muted)}
+.rn-nums{margin-top:auto}
+.rn-num{padding:6px 4px;min-width:0}
+.rn-num span{font-size:12px;white-space:nowrap;letter-spacing:-.02em;overflow:hidden;text-overflow:ellipsis}
