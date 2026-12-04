@@ -780,3 +780,15 @@ input[type=date].bad{border-color:var(--bad,#e5484d)!important;background:#fff5f
 .rn-pf button{font:inherit;font-size:12px;display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:4px 10px 4px 5px;cursor:pointer;color:var(--ink)}
 .rn-pf button:first-child{padding-left:10px}
 .rn-pf button.on{border-color:var(--ink);background:#ecfff6;font-weight:700}
+/* WBS: 목표만 보기 (강조색, 오른쪽) */
+.goal-grp{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
+.btn.goal-btn{background:var(--mint);border-color:var(--mint);color:#000;font-weight:800}
+.btn.goal-btn b{display:inline-block;margin-left:4px;background:#000;color:var(--mint);border-radius:999px;padding:0 7px;font-size:11.5px}
+.btn.goal-btn:hover{border-color:#000}
+.btn.goal-btn.on{background:#000;border-color:#000;color:var(--mint)}
+.goal-seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;background:var(--surface)}
+.goal-seg button{font:inherit;font-size:12.5px;border:0;background:none;padding:7px 12px;cursor:pointer;color:var(--ink)}
+.goal-seg button+button{border-left:1px solid var(--line)}
+.goal-seg button b{color:var(--muted);font-weight:700;margin-left:2px}
+.goal-seg button.on{background:var(--mint);font-weight:800}
+.goal-seg button.on b{color:#000}

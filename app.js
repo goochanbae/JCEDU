@@ -19,7 +19,7 @@ const today = (() => { const d = new Date(); d.setHours(0,0,0,0); return d; })()
 
 let items = [], byId = {}, PEOPLE = ['전원'], STAFF = [], MEMBERS = [], CHECKS = {}, me = null, selId = null;
 const ui = {
-  wbs:{q:'',pic:'',st:'',brand:'',chk:'',mine:false,collapsed:new Set()},
+  wbs:{q:'',pic:'',st:'',brand:'',chk:'',mine:false,goal:0,collapsed:new Set()},
   req:{q:'',pic:'',st:'',brand:'',chk:'',mine:false,collapsed:new Set()},
   my:{view:(()=>{ try{ return localStorage.getItem('jcwbs-myview')==='board'?'board':'list'; }catch(e){ return 'list'; } })(), filter:'', done:false},
   weeklyBase:null, ganttSheet:'WBS', ganttZoom:'mid', ganttMine:false, ganttScrolled:false,
@@ -314,6 +314,7 @@ function rowVisible(r,f){
   if(f.st && r.st!==f.st) return false;
   if(f.brand && r.brand!==f.brand) return false;
   if(f.news && !newsOf(r)) return false;
+  if(f.goal && !(r.kind==='goal' && depthOf(r)<=f.goal)) return false;   // 목표 보기: 업무분장표의 목표만, 단계(1·2·3)까지
   if(f.chk==='삭제 대기'){ if(!r.delete_requested_at) return false; }
   else if(f.chk){ const c=check(r); if(f.chk==='⚠' ? !c.startsWith('⚠') : c!==f.chk) return false; }
   if(f.q){ const q=f.q.trim().toLowerCase(); if(q && ![r.cat,r.task].some(x=>x&&String(x).toLowerCase().includes(q))) return false; }   // 검색은 업무명·업무 내용에서만
@@ -330,7 +331,7 @@ function flashRow(view){
 function renderTable(sheet, bodyOnly){
   const key = sheet==='WBS'?'wbs':'req', f = ui[key];
   const groups = items.filter(r=>r.sheet===sheet&&r.lvl==='L1');
-  const filtering = f.q||f.pic||f.st||f.brand||f.chk||f.mine||f.news;
+  const filtering = f.q||f.pic||f.st||f.brand||f.chk||f.mine||f.news||f.goal;
   const newsAll = items.filter(r=>r.sheet===sheet && r.lvl!=='L1' && newsOf(r));
   let shown=0,total=0,body='';
   for(const g of groups){
@@ -368,6 +369,10 @@ function renderTable(sheet, bodyOnly){
       <button class="btn" type="button" id="${key}-reset">필터 초기화</button>
       ${canEdit()?`<button class="btn" type="button" id="${key}-addcat">+ 카테고리 추가</button>`:''}
       <span class="count">${filtering?`${shown} / ${total}행 표시`:`${total}행`} · <button class="linkbtn" type="button" id="${key}-colreset" title="열 제목을 끌어서 순서를 바꿀 수 있습니다">열 순서 초기화</button></span>
+      ${sheet==='WBS'?(()=>{ const gl=items.filter(r=>r.sheet===sheet && r.kind==='goal' && r.lvl!=='L1'); const maxD=Math.max(1,...gl.map(depthOf));
+        const nAt=d=>gl.filter(r=>depthOf(r)<=d).length;
+        return `<span class="goal-grp">${f.goal?`<span class="goal-seg" role="group" aria-label="목표 단계">${[1,2,3].filter(d=>d<=maxD).map(d=>`<button type="button" class="${f.goal===d?'on':''}" data-gd="${d}" aria-pressed="${f.goal===d}">${d===1?'1단계만':d+'단계까지'} <b>${nAt(d)}</b></button>`).join('')}</span>`:''}
+          <button class="btn goal-btn${f.goal?' on':''}" type="button" id="${key}-goal" aria-pressed="${!!f.goal}" title="업무분장표의 목표 항목만 보기">${f.goal?'목표 보기 끄기':`목표만 보기 <b>${gl.length}</b>`}</button></span>`; })():''}
     </div>
     <div class="tablewrap"><table><thead><tr><th>ID</th><th>#</th><th>업무</th>${colOrder.map(k=>`<th draggable="true" data-col="${k}" class="dragcol" title="끌어서 좌우로 이동">${MOVABLE[k].label}</th>`).join('')}</tr></thead><tbody>${body||`<tr><td colspan="${ncols}" class="empty">조건에 맞는 업무가 없습니다.</td></tr>`}</tbody></table></div>`;
   const view = $('v-'+key);
@@ -390,7 +395,9 @@ function renderTable(sheet, bodyOnly){
   on(`${key}-news`,'change',e=>{f.news=e.target.checked; renderTable(sheet);});
   on(`${key}-seen`,'click',()=>{ markSeenMany(newsAll); f.news=false; toast(`새 소식 ${newsAll.length}건을 확인 처리했어요.`); renderTable(sheet); });
   on(`${key}-fold`,'click',()=>{ if(f.collapsed.size) f.collapsed.clear(); else groups.forEach(g=>f.collapsed.add(g.id)); renderTable(sheet); });
-  on(`${key}-reset`,'click',()=>{ Object.assign(f,{q:'',pic:'',st:'',brand:'',chk:'',mine:false,news:false}); renderTable(sheet); });
+  on(`${key}-reset`,'click',()=>{ Object.assign(f,{q:'',pic:'',st:'',brand:'',chk:'',mine:false,news:false,goal:0}); renderTable(sheet); });
+  on(`${key}-goal`,'click',()=>{ f.goal = f.goal ? 0 : 1; renderTable(sheet); });
+  view.querySelectorAll('[data-gd]').forEach(b=>b.addEventListener('click',()=>{ f.goal=+b.dataset.gd; renderTable(sheet); }));
   on(`${key}-addcat`,'click',()=>addCategory(sheet));
   bindBody();
   function bindBody(){
@@ -2307,7 +2314,8 @@ const HELP = [
     <li>타일(지연·임박·삭제 대기 등)을 누르면 WBS 표가 그 조건으로 걸러져 열려요.</li></ul>`],
   ['wbs','WBS',`
     <p>팀 업무 전체 표예요. 카테고리 → 업무 → 세부 업무 → 그 아래까지 <b>3단계</b>로 나눌 수 있어요.</p>
-    <ul><li><b>정렬</b> — 같은 상위 아래에서는 <b>마감일(End)이 빠른 순</b>으로 자동 정렬되고 번호(#)도 다시 매겨져요.</li>
+    <ul><li><b>목표만 보기</b> — 오른쪽 민트색 버튼. 회사 업무분장표를 옮겨 온 '목표' 항목만 보여요. 켜면 '1단계만 / 2단계까지'로 목표의 단계별로 볼 수 있어요.</li>
+    <li><b>정렬</b> — 같은 상위 아래에서는 <b>마감일(End)이 빠른 순</b>으로 자동 정렬되고 번호(#)도 다시 매겨져요.</li>
     <li><b>이동</b> — 줄을 끌어 다른 상위 업무 아래로 옮겨요(확인 창이 떠요). 상세 창 '상위 항목'에서 골라도 되고, 여기서 <b>대표님 REQ로 보내기</b>도 할 수 있어요.</li>
     <li><b>업무 복사</b> — 상세 창의 ⧉ 업무 복사. 루틴 업무를 '+1주·+1개월·바로 다음 기간'으로 날짜만 옮겨 다시 등록할 때 써요.</li>
     <li><b>진척률</b> — 상위 업무는 하위 업무 평균(입력 안 한 하위는 0%)으로 자동. 목표 유형은 직접 입력할 수 없어요.</li>
