@@ -723,3 +723,6 @@ input[type=date].bad{border-color:var(--bad,#e5484d)!important;background:#fff5f
 .re-warn{background:#fff6e5;color:#7a4b00;border-radius:10px;padding:10px 12px;font-size:12.5px}
 .re-cats.sm summary{font-size:11.5px}.re-cell .re-catlist{grid-template-columns:1fr}
 .re-cell .re-catlist label{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.re-cell{min-width:0}.re-cell select{max-width:100%}
+.rn .rn-av,.rn-av{color:#fff !important}
+.rn-nums{grid-template-columns:repeat(4,minmax(0,1fr))}
+.rn-nums b.warn{color:#8a5a00}

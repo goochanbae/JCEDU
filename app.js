@@ -2121,7 +2121,7 @@ function renderRnr(force){
   // 팀원 카드
   const mine = n => items.filter(r=>isTask(r) && isOpenSt(r) && r.kind!=='goal' && r.pic===n);
   const areasOf = n => [...R.rows.filter(r=>brands.some(b=>(r.cells?.[b]?.owner)===n)).map(r=>{ const bs=brands.filter(b=>r.cells?.[b]?.owner===n); return bs.length===brands.length ? r.label : `${bs.filter(b=>b!=='공통').join('·')||'공통'} ${r.label}`; }), ...R.commons.filter(c=>c.owner===n).map(c=>c.label)];
-  const people = teamNames().map(n=>{ const a=mine(n); return { n, open:a.length, week:a.filter(r=>r.end_date && r.end_date>=iso(today) && r.end_date<=wk).length, req:a.filter(r=>r.sheet==='REQ').length, areas:areasOf(n) }; });
+  const people = teamNames().map(n=>{ const a=mine(n); return { n, open:a.length, week:a.filter(r=>r.end_date && r.end_date>=iso(today) && r.end_date<=wk).length, req:a.filter(r=>r.sheet==='REQ').length, nodate:a.filter(r=>!r.end_date).length, areas:areasOf(n) }; });
   const isSel = (t,id,b) => S.t===t && S.id===id && (t!=='cell' || S.b===b);
   const cellBtn = (row, b) => { const c=(row.cells||{})[b]||{}, own=c.owner||'', n=cellItems(row, b).length, on=isSel('cell',row.id,b);
     return `<button type="button" class="rn-cell${on?' on':''}${own?'':' none'}" data-rn="cell|${esc(row.id)}|${esc(b)}" aria-pressed="${on}">${avatar(own)}<span class="rn-ct"><b>${own?esc(own):'미정'}</b><span>${esc(c.note||'')}${n?`${c.note?' · ':''}진행 ${n}`:''}</span></span></button>`; };
@@ -2143,7 +2143,7 @@ function renderRnr(force){
     <section class="rn-people" aria-label="팀원 현황">${people.map(p=>`
       <div class="rn-card"><div class="rn-who">${avatar(p.n,40)}<div><b>${esc(p.n)}</b><span>메인 ${p.areas.length}개 영역</span></div></div>
         <div class="rn-tags">${p.areas.map(a=>`<span>${esc(a)}</span>`).join('')||'<span class="none">지정된 영역 없음</span>'}</div>
-        <div class="rn-nums"><div><b>${p.open}</b><span>진행 중</span></div><div><b>${p.week}</b><span>7일 내 마감</span></div><div><b>${p.req}</b><span>대표님 요청</span></div></div></div>`).join('')}
+        <div class="rn-nums"><div><b>${p.open}</b><span>진행 중</span></div><div><b>${p.week}</b><span>7일 내 마감</span></div><div title="마감일이 정해지지 않은 진행 중 업무"><b class="${p.nodate?'warn':''}">${p.nodate}</b><span>일정 미정</span></div><div><b>${p.req}</b><span>대표님 요청</span></div></div></div>`).join('')}
     </section>
     <div class="rn-main">
       <div class="rn-left">
