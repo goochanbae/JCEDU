@@ -1948,6 +1948,11 @@ async function renderAdmin(){
       </div>
       <div style="display:flex;flex-direction:column;gap:16px">
         <div class="panel">
+          <h2 class="sec">업무 분장 설정 <span style="font-weight:400;color:var(--muted);font-size:12px">· 대표님용 '업무 분장' 페이지</span></h2>
+          <p class="hist" style="margin:0 0 10px">업무 덩어리(콘텐츠·광고 운영 등)와 메인 담당, 연결할 카테고리를 정합니다.</p>
+          <button class="btn primary" type="button" id="adm-rnr">업무 분장 설정 열기</button> <a class="btn" href="#rnr">페이지 보기</a>
+        </div>
+        <div class="panel">
           <h2 class="sec">담당자 목록 <span style="font-weight:400;color:var(--muted);font-size:12px">· PIC·Backup 선택 목록</span></h2>
           <div class="people">${STAFF.map(s=>`<div class="person" style="grid-template-columns:80px 1fr 60px"><span class="nm" style="${s.active?'':'color:var(--muted);text-decoration:line-through'}">${esc(s.name)}</span><span class="hist">${s.email?esc(s.email):'로그인 없음'}</span><span class="tot">${used(s.name)}건</span></div>`).join('')}</div>
           <button class="btn" type="button" id="adm-staff" style="margin-top:12px">담당자 편집</button>
@@ -1959,6 +1964,7 @@ async function renderAdmin(){
       </div>
     </div>`;
   $('adm-staff').onclick = openStaff;
+  $('adm-rnr').onclick = openRnrEditor;
   el.querySelectorAll('tr[data-dreq] [data-open]').forEach(b => b.onclick = () => openDrawer(b.dataset.open));
   el.querySelectorAll('tr[data-dreq] [data-dq]').forEach(b => b.onclick = async () => {
     const r = byId[b.closest('tr').dataset.dreq]; if(!r) return;
@@ -2046,8 +2052,8 @@ scrim.addEventListener('click',closeDrawer);
 document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&drawer.classList.contains('on')) closeDrawer(); });
 
 // ---------------- routing
-const VIEWS=['my','daily','dashboard','wbs','req','weekly','cal','gantt','admin'];
-const current=()=>{ const h=location.hash.slice(1); return VIEWS.includes(h)?h:'my'; };
+const VIEWS=['my','rnr','daily','dashboard','wbs','req','weekly','cal','gantt','admin'];
+const current=()=>{ const h=location.hash.slice(1); return VIEWS.includes(h)?h:(me && me.role==='viewer'?'rnr':'my'); };
 let lastView = null;
 function rerender(){
   if(!me) return;
@@ -2059,7 +2065,7 @@ function rerender(){
   const entering = lastView!==v; lastView = v;
   const winY = window.scrollY;
   queueMicrotask(()=>{ if(!entering && Math.abs(window.scrollY-winY)>1) window.scrollTo(0, winY); });
-  if(v==='daily'){ if(entering || !$('dr-body')) renderDaily(); } else if(v==='my') renderMy(); else if(v==='admin') renderAdmin(); else if(v==='dashboard') renderDashboard(); else if(v==='wbs'||v==='req') renderTable(v==='wbs'?'WBS':'REQ', document.activeElement && document.activeElement.id===v+'-q'); else if(v==='weekly') renderWeekly(); else if(v==='cal') renderCal(); else renderGantt();
+  if(v==='daily'){ if(entering || !$('dr-body')) renderDaily(); } else if(v==='my') renderMy(); else if(v==='rnr') renderRnr(entering); else if(v==='admin') renderAdmin(); else if(v==='dashboard') renderDashboard(); else if(v==='wbs'||v==='req') renderTable(v==='wbs'?'WBS':'REQ', document.activeElement && document.activeElement.id===v+'-q'); else if(v==='weekly') renderWeekly(); else if(v==='cal') renderCal(); else renderGantt();
 }
 window.addEventListener('hashchange',()=>{ if(location.hash.includes('access_token')) return; rerender(); });
 document.querySelector('main').addEventListener('click',e=>{
@@ -2074,6 +2080,158 @@ document.querySelector('main').addEventListener('click',e=>{
 });
 bindMy();
 $('todayLabel').textContent = `오늘 ${today.getFullYear()}.${today.getMonth()+1}.${today.getDate()} · ${'일월화수목금토'[today.getDay()]}요일`;
+
+// ---------------- 업무 분장 (대표님 보기): 큰 업무 덩어리 × 메인 담당. 설정은 app_settings('rnr'), 관리자 페이지에서 편집
+let RNR = null;
+const RNR_EMPTY = () => ({ brands:['메디원','유프관','공통'], rows:[], commons:[] });
+async function loadRnr(){
+  const { data, error } = await sb.from('app_settings').select('value').eq('key','rnr').maybeSingle();
+  RNR = (!error && data && data.value) ? data.value : RNR_EMPTY();
+  RNR.brands ||= ['메디원','유프관','공통']; RNR.rows ||= []; RNR.commons ||= [];
+  return RNR;
+}
+const RNR_COLORS = ['#1f2328','#2451b7','#b4490c','#0d6b5e','#6b3fa0','#8a5a00','#9b1c4a'];
+const teamNames = () => PEOPLE.filter(p=>p!=='전원');
+const pColor = n => { if(!n) return '#8a8f98'; const i = teamNames().indexOf(n); return RNR_COLORS[(i<0?teamNames().length:i) % RNR_COLORS.length]; };
+const pShort = n => !n ? '?' : n.length>=3 ? n.slice(1) : n;
+const isOpenSt = r => r.st!=='Completed' && r.st!=='Canceled';
+const brandCol = b => { b = b||''; const m=b.includes('메디원'), y=b.includes('유프관'); return m&&!y ? '메디원' : y&&!m ? '유프관' : '공통'; };
+// 연결된 항목(그 자신 + 하위 전체) 중 진행 중인 실무(목표형 제외). brand를 주면 그 브랜드 칸 것만
+function rnrItems(cats, brand){
+  const m = new Map();
+  for(const id of cats||[]){ const r = byId[id]; if(!r) continue; for(const x of [r, ...desc(id)]) if(isTask(x) && isOpenSt(x) && x.kind!=='goal') m.set(x.id, x); }
+  let a = [...m.values()]; if(brand) a = a.filter(x=>brandCol(x.brand)===brand);
+  return a.sort((x,y)=>(x.end_date||'9999-12-31') < (y.end_date||'9999-12-31') ? -1 : 1);
+}
+const avatar = (n, size=26) => `<span class="rn-av" style="width:${size}px;height:${size}px;font-size:${Math.round(size*0.42)}px;background:${pColor(n)}" aria-hidden="true">${esc(pShort(n))}</span>`;
+function dueTxt(r){ if(!r.end_date) return '<span class="rn-due">마감 없음</span>'; const d=dday(r); const late=d!=null&&d<0;
+  return `<span class="rn-due${late?' late':d!=null&&d<=3?' soon':''}">${fmt(r.end_date).slice(3)}${late?' 지남':d===0?' 오늘':''}</span>`; }
+function renderRnr(force){
+  const el = $('v-rnr');
+  if(!RNR || force){ if(!RNR) el.innerHTML = '<div class="empty">불러오는 중…</div>'; loadRnr().then(()=>{ if(current()==='rnr') renderRnr(); }); if(!RNR) return; }
+  const R = RNR, brands = R.brands;
+  if(!R.rows.length && !R.commons.length){ el.innerHTML = `<div class="empty">아직 업무 분장이 설정되지 않았어요.${me.role==='admin'?' 관리자 페이지의 \'업무 분장 설정\'에서 만들어 주세요.':''}</div>`; return; }
+  ui.rnr ||= {};
+  if(!ui.rnr.sel) ui.rnr.sel = R.rows[0] ? {t:'cell', id:R.rows[0].id, b:brands[0]} : {t:'common', id:R.commons[0].id};
+  const S = ui.rnr.sel, wk = iso(addDays(today, 7));
+  // 팀원 카드
+  const mine = n => items.filter(r=>isTask(r) && isOpenSt(r) && r.kind!=='goal' && r.pic===n);
+  const areasOf = n => [...R.rows.filter(r=>brands.some(b=>(r.cells?.[b]?.owner)===n)).map(r=>{ const bs=brands.filter(b=>r.cells?.[b]?.owner===n); return bs.length===brands.length ? r.label : `${bs.filter(b=>b!=='공통').join('·')||'공통'} ${r.label}`; }), ...R.commons.filter(c=>c.owner===n).map(c=>c.label)];
+  const people = teamNames().map(n=>{ const a=mine(n); return { n, open:a.length, week:a.filter(r=>r.end_date && r.end_date>=iso(today) && r.end_date<=wk).length, req:a.filter(r=>r.sheet==='REQ').length, areas:areasOf(n) }; });
+  const isSel = (t,id,b) => S.t===t && S.id===id && (t!=='cell' || S.b===b);
+  const cellBtn = (row, b) => { const c=(row.cells||{})[b]||{}, own=c.owner||'', n=rnrItems(row.cats, b).length, on=isSel('cell',row.id,b);
+    return `<button type="button" class="rn-cell${on?' on':''}${own?'':' none'}" data-rn="cell|${esc(row.id)}|${esc(b)}" aria-pressed="${on}">${avatar(own)}<span class="rn-ct"><b>${own?esc(own):'미정'}</b><span>${esc(c.note||'')}${n?`${c.note?' · ':''}진행 ${n}`:''}</span></span></button>`; };
+  // 선택한 칸의 세부
+  let selTitle='', selOwner='', selNote='', list=[], scopeNote='', allBtn='';
+  if(S.t==='common'){ const c=R.commons.find(x=>x.id===S.id)||R.commons[0]; if(c){ selTitle=c.label; selOwner=c.owner; selNote=c.note; list=rnrItems(c.cats); } }
+  else { const row=R.rows.find(x=>x.id===S.id)||R.rows[0]; if(row){ const b=S.t==='cell'?S.b:null; selTitle = b ? `${b==='공통'?'공통':b} ${row.label}` : `${row.label} (전체)`;
+    const c=b?((row.cells||{})[b]||{}):{}; selOwner=b?c.owner:''; selNote=b?c.note:(row.sub||''); list=rnrItems(row.cats, b);
+    if(b){ const all=rnrItems(row.cats).length; scopeNote = `브랜드가 '${b}'${b==='공통'?'(또는 두 브랜드 함께)':''}인 업무만 보여요.`; if(all>list.length) allBtn=`<button type="button" class="btn" data-rn="row|${esc(row.id)}">브랜드 구분 없이 전체 ${all}건 보기</button>`; }
+    else { const owners=[...new Set(brands.map(x=>(row.cells||{})[x]?.owner).filter(Boolean))]; selOwner = owners.join(' · '); } } }
+  const MAX=14;
+  // 대표님 요청 현황
+  const reqs = teamNames().map(n=>({ n, a: items.filter(r=>r.sheet==='REQ' && isTask(r) && isOpenSt(r) && r.kind!=='goal' && r.pic===n).sort((x,y)=>(x.end_date||'9999')<(y.end_date||'9999')?-1:1) })).filter(x=>x.a.length);
+  const allReq = items.filter(r=>r.sheet==='REQ' && isTask(r) && isOpenSt(r) && r.kind!=='goal' && (r.pic==='전원'||!r.pic));
+  el.innerHTML = `
+  <div class="rn">
+    <div class="rn-head"><div><h1>팀 업무 분장</h1><p>어떤 일을 누가 메인으로 맡고 있는지 봅니다. 칸을 누르면 진행 중인 세부 업무가 오른쪽에 보여요.</p></div>
+      ${me.role==='admin'?'<a class="btn" href="#admin" id="rn-edit">업무 분장 설정</a>':''}</div>
+    <section class="rn-people" aria-label="팀원 현황">${people.map(p=>`
+      <div class="rn-card"><div class="rn-who">${avatar(p.n,40)}<div><b>${esc(p.n)}</b><span>메인 ${p.areas.length}개 영역</span></div></div>
+        <div class="rn-tags">${p.areas.map(a=>`<span>${esc(a)}</span>`).join('')||'<span class="none">지정된 영역 없음</span>'}</div>
+        <div class="rn-nums"><div><b>${p.open}</b><span>진행 중</span></div><div><b>${p.week}</b><span>7일 내 마감</span></div><div><b>${p.req}</b><span>대표님 요청</span></div></div></div>`).join('')}
+    </section>
+    <div class="rn-main">
+      <div class="rn-left">
+        ${R.rows.length?`<section class="rn-panel"><h2>브랜드별 메인 담당</h2><p class="rn-sub">예: 메디원 콘텐츠는 누가? → 콘텐츠 줄 × 메디원 칸</p>
+          <div class="rn-scroll"><div class="rn-grid" style="grid-template-columns:150px repeat(${brands.length},minmax(0,1fr))">
+            <span></span>${brands.map(b=>`<b class="rn-colh">${esc(b==='공통'?'공통·전사':b)}</b>`).join('')}
+            ${R.rows.map(row=>`<button type="button" class="rn-rowh${isSel('row',row.id)?' on':''}" data-rn="row|${esc(row.id)}" title="이 영역 전체 보기"><b>${esc(row.label)}</b><span>${esc(row.sub||'')}</span></button>${brands.map(b=>cellBtn(row,b)).join('')}`).join('')}
+          </div></div></section>`:''}
+        ${R.commons.length?`<section class="rn-panel"><h2>전사 공통 업무</h2><p class="rn-sub">브랜드와 상관없이 한 사람이 맡는 일</p>
+          <div class="rn-commons">${R.commons.map(c=>{ const on=isSel('common',c.id); return `<button type="button" class="rn-cell${on?' on':''}${c.owner?'':' none'}" data-rn="common|${esc(c.id)}" aria-pressed="${on}">${avatar(c.owner)}<span class="rn-ct"><b>${esc(c.label)}</b><span>${c.owner?esc(c.owner):'미정'} · 진행 ${rnrItems(c.cats).length}건</span></span></button>`; }).join('')}</div></section>`:''}
+      </div>
+      <aside class="rn-detail" aria-label="선택한 업무의 세부">
+        <span class="rn-k">선택한 업무</span><h2>${esc(selTitle)}</h2>
+        <div class="rn-owner">${avatar(selOwner && !selOwner.includes(' · ') ? selOwner : '', 32)}<div><b>메인 · ${selOwner?esc(selOwner):'미정'}</b><span>${esc(selNote||'')}</span></div></div>
+        <b class="rn-lh">진행 중인 세부 업무 ${list.length}건</b>
+        ${scopeNote?`<p class="rn-sub" style="margin:0">${esc(scopeNote)}</p>`:''}
+        <div class="rn-list">${list.slice(0,MAX).map(r=>`<button type="button" class="rn-item" data-id="${r.id}"><span class="sh-tag ${r.sheet==='REQ'?'req':'wbs'}">${r.sheet==='REQ'?'REQ':'WBS'}</span><span class="rn-it">${esc(titleOf(r))}<small>${esc(r.pic||'담당 없음')}${r.st==='On Hold'?' · 보류':''}</small></span>${dueTxt(r)}</button>`).join('') || '<p class="rn-sub">진행 중인 업무가 없어요.</p>'}
+          ${list.length>MAX?`<p class="rn-sub">외 ${list.length-MAX}건</p>`:''}</div>
+        ${allBtn}
+      </aside>
+    </div>
+    <section class="rn-panel"><h2>대표님 요청 진행 현황</h2><p class="rn-sub">진행 중인 대표님 REQ · 마감이 빠른 순</p>
+      <div class="rn-reqs">${reqs.map(q=>`<div class="rn-req"><div class="rn-who sm">${avatar(q.n,22)}<b>${esc(q.n)}</b><span>${q.a.length}건</span></div>
+        ${q.a.slice(0,5).map(r=>`<button type="button" class="rn-item" data-id="${r.id}"><span class="rn-it">${esc(titleOf(r))}</span>${dueTxt(r)}</button>`).join('')}${q.a.length>5?`<p class="rn-sub">외 ${q.a.length-5}건</p>`:''}</div>`).join('')}
+        ${allReq.length?`<div class="rn-req"><div class="rn-who sm">${avatar('전원',22)}<b>전원 · 담당 없음</b><span>${allReq.length}건</span></div>${allReq.slice(0,5).map(r=>`<button type="button" class="rn-item" data-id="${r.id}"><span class="rn-it">${esc(titleOf(r))}</span>${dueTxt(r)}</button>`).join('')}</div>`:''}
+      </div></section>
+  </div>`;
+  el.querySelectorAll('[data-rn]').forEach(b => b.onclick = e => { e.stopPropagation(); const [t,id,br] = b.dataset.rn.split('|'); ui.rnr.sel = {t, id, b:br}; renderRnr();
+    if(window.innerWidth < 900) el.querySelector('.rn-detail').scrollIntoView({behavior:'smooth', block:'start'}); });
+}
+
+// ---- 관리자: 업무 분장 설정 편집 (덩어리 이름·메인 담당·연결 카테고리)
+async function openRnrEditor(){
+  if(!me || me.role!=='admin') return;
+  await loadRnr(); selId = null;
+  const D = JSON.parse(JSON.stringify(RNR));
+  const L1 = items.filter(r=>r.lvl==='L1' && !/INBOX$/.test(r.id));
+  const linkable = items.filter(r=>r.lvl!=='L1' && depthOf(r)===1 && !/INBOX/.test(r.parent||''));
+  const used = () => { const s=new Set(); [...D.rows, ...D.commons].forEach(x=>(x.cats||[]).forEach(c=>s.add(c))); return s; };
+  const ownerSel = (v, attr) => `<select ${attr}><option value="">미정</option>${teamNames().map(n=>`<option ${n===v?'selected':''}>${esc(n)}</option>`).join('')}</select>`;
+  const catPick = (x, key) => { const cats=x.cats||[]; const extra=cats.filter(c=>byId[c] && byId[c].lvl!=='L1');
+    return `<details class="re-cats"><summary>연결된 카테고리 ${cats.length}개 · ${cats.map(c=>byId[c]?esc((byId[c].sheet==='REQ'?'REQ ':'')+byId[c].num+' '+(byId[c].cat||'')):'').filter(Boolean).slice(0,3).join(', ')}${cats.length>3?' …':''}</summary>
+      <div class="re-catlist">${L1.map(g=>`<label class="chk-inline"><input type="checkbox" data-cat="${key}" value="${g.id}" ${cats.includes(g.id)?'checked':''}> ${g.sheet==='REQ'?'REQ':'WBS'} ${esc(g.num)} ${esc(g.cat||'')}</label>`).join('')}</div>
+      <div class="re-extra">${extra.map(c=>`<span class="chip">${esc(byId[c].num+' '+byId[c].cat)} <button type="button" data-unlink="${key}|${c}" aria-label="연결 해제">×</button></span>`).join('')}
+        <select data-link="${key}"><option value="">+ 하위 업무 단위로 연결…</option>${linkable.filter(r=>!cats.includes(r.id)).map(r=>`<option value="${r.id}">${r.sheet==='REQ'?'REQ ':''}${esc(r.num)} ${esc(r.cat||'')}</option>`).join('')}</select></div></details>`; };
+  const draw = () => {
+    const u = used(), free = L1.filter(g=>!u.has(g.id) && kids(g.id).length && !desc(g.id).some(x=>u.has(x.id)));
+    drawer.innerHTML = `
+    <header><div style="flex:1"><div class="id">관리자</div><h3>업무 분장 설정</h3></div><button class="btn" type="button" id="re-close">닫기</button></header>
+    <div class="body re">
+      <p class="hist" style="margin:0">대표님용 '업무 분장' 페이지에 보일 업무 덩어리와 메인 담당을 정합니다. 카테고리를 연결하면 그 아래 진행 중인 업무가 세부로 보여요.</p>
+      ${free.length?`<div class="re-warn">어디에도 연결 안 된 카테고리: ${free.map(g=>`${g.sheet==='REQ'?'REQ':'WBS'} ${esc(g.num)} ${esc(g.cat||'')}`).join(', ')}</div>`:''}
+      <h4>브랜드별 업무 <span class="hist" style="display:inline">· 칸마다 메인 담당</span></h4>
+      ${D.rows.map((r,i)=>`<div class="re-box">
+        <div class="re-line"><input data-f="rows|${i}|label" value="${esc(r.label||'')}" placeholder="업무 덩어리 이름" aria-label="이름"><input data-f="rows|${i}|sub" value="${esc(r.sub||'')}" placeholder="설명 (예: 블로그·SNS·후기)" aria-label="설명">
+          <span class="re-mv"><button type="button" class="btn" data-mv="rows|${i}|-1" aria-label="위로">↑</button><button type="button" class="btn" data-mv="rows|${i}|1" aria-label="아래로">↓</button><button type="button" class="btn danger" data-rm="rows|${i}">삭제</button></span></div>
+        <div class="re-cells">${D.brands.map(b=>{ const c=(r.cells||{})[b]||{}; return `<div class="re-cell"><b>${esc(b)}</b>${ownerSel(c.owner, `data-cell="${i}|${esc(b)}|owner"`)}<input data-cell="${i}|${esc(b)}|note" value="${esc(c.note||'')}" placeholder="메모 (선택)"></div>`; }).join('')}</div>
+        ${catPick(r, 'rows|'+i)}</div>`).join('')}
+      <button type="button" class="addbtn" id="re-addrow">+ 브랜드별 업무 추가</button>
+      <h4>전사 공통 업무 <span class="hist" style="display:inline">· 한 사람이 메인</span></h4>
+      ${D.commons.map((c,i)=>`<div class="re-box">
+        <div class="re-line"><input data-f="commons|${i}|label" value="${esc(c.label||'')}" placeholder="업무 덩어리 이름" aria-label="이름">${ownerSel(c.owner, `data-f="commons|${i}|owner" aria-label="메인 담당"`)}
+          <span class="re-mv"><button type="button" class="btn" data-mv="commons|${i}|-1" aria-label="위로">↑</button><button type="button" class="btn" data-mv="commons|${i}|1" aria-label="아래로">↓</button><button type="button" class="btn danger" data-rm="commons|${i}">삭제</button></span></div>
+        <input data-f="commons|${i}|note" value="${esc(c.note||'')}" placeholder="메모 (선택, 예: 탄원서는 안혜수)" style="width:100%">
+        ${catPick(c, 'commons|'+i)}</div>`).join('')}
+      <button type="button" class="addbtn" id="re-addcom">+ 전사 공통 업무 추가</button>
+    </div>
+    <footer><button class="btn" type="button" id="re-cancel">취소</button><button class="btn primary" type="button" id="re-save">저장</button></footer>`;
+    drawer.classList.add('on'); scrim.classList.add('on');
+    const B = drawer.querySelector('.body');
+    $('re-close').onclick = $('re-cancel').onclick = closeDrawer;
+    B.querySelectorAll('[data-f]').forEach(x => x.oninput = x.onchange = () => { const [k,i,f]=x.dataset.f.split('|'); D[k][i][f]=x.value; });
+    B.querySelectorAll('[data-cell]').forEach(x => x.oninput = x.onchange = () => { const [i,b,f]=x.dataset.cell.split('|'); const r=D.rows[i]; r.cells ||= {}; r.cells[b] ||= {}; r.cells[b][f]=x.value; });
+    const keep = () => { const y=B.scrollTop; const open=[...B.querySelectorAll('details')].map(d=>d.open); return () => { draw(); const nb=drawer.querySelector('.body'); [...nb.querySelectorAll('details')].forEach((d,j)=>{ if(open[j]) d.open=true; }); nb.scrollTop=y; }; };
+    B.querySelectorAll('[data-cat]').forEach(x => x.onchange = () => { const [k,i]=x.dataset.cat.split('|'); const a=D[k][i].cats ||= []; if(x.checked){ if(!a.includes(x.value)) a.push(x.value); } else D[k][i].cats=a.filter(c=>c!==x.value); const s=B.scrollTop; const det=x.closest('details'); const sum=det.querySelector('summary'); const cats=D[k][i].cats; sum.textContent=`연결된 카테고리 ${cats.length}개 (저장 전)`; });
+    B.querySelectorAll('[data-link]').forEach(x => x.onchange = () => { if(!x.value) return; const [k,i]=x.dataset.link.split('|'); (D[k][i].cats ||= []).push(x.value); keep()(); });
+    B.querySelectorAll('[data-unlink]').forEach(x => x.onclick = () => { const [k,i,c]=x.dataset.unlink.split('|'); D[k][i].cats=(D[k][i].cats||[]).filter(v=>v!==c); keep()(); });
+    B.querySelectorAll('[data-mv]').forEach(x => x.onclick = () => { const [k,i,d]=x.dataset.mv.split('|'); const a=D[k], j=+i+(+d); if(j<0||j>=a.length) return; [a[i],a[j]]=[a[j],a[i]]; keep()(); });
+    B.querySelectorAll('[data-rm]').forEach(x => x.onclick = async () => { const [k,i]=x.dataset.rm.split('|'); if(!await confirmBox({title:'이 업무 덩어리를 뺄까요?', what:`${D[k][i].label||'(이름 없음)'} · 저장해야 반영돼요`, ok:'빼기'})) return; D[k].splice(+i,1); keep()(); });
+    $('re-addrow').onclick = () => { D.rows.push({id:'r'+Date.now().toString(36), label:'', sub:'', cats:[], cells:{}}); keep()(); };
+    $('re-addcom').onclick = () => { D.commons.push({id:'c'+Date.now().toString(36), label:'', owner:'', note:'', cats:[]}); keep()(); };
+    $('re-save').onclick = async () => {
+      const bad = [...D.rows, ...D.commons].find(x=>!String(x.label||'').trim());
+      if(bad){ toast('이름이 비어 있는 업무 덩어리가 있어요.'); return; }
+      $('re-save').disabled = true;
+      const { error } = await sb.from('app_settings').upsert({ key:'rnr', value:D, updated_at:new Date().toISOString(), updated_by:me.name });
+      if(error){ $('re-save').disabled = false; toast('저장하지 못했어요: '+error.message); return; }
+      RNR = D; toast('업무 분장을 저장했어요.'); closeDrawer();
+    };
+  };
+  draw();
+}
 
 // ---------------- excel export
 function sheetRows(sheet){
