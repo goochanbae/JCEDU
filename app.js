@@ -45,6 +45,8 @@ const heightOf = r => { const ks = items.filter(x=>x.parent===r.id); return ks.l
 const leafLvl = r => { const p = byId[r.parent]; return !p || p.lvl==='L1' ? 'T' : 'C'; };
 const DEPTH_KO = ['카테고리','업무','하위 업무','세부 업무'];
 const canEdit = () => me && (me.role==='admin' || me.role==='member');
+const canComment = () => canEdit() || (me && me.role==='ceo');   // 대표: 보기 + 댓글
+const isReader = () => me && (me.role==='viewer' || me.role==='ceo');
 // 이 업무를 고칠 수 있는가: 관리자 전체, 팀원은 내가 PIC·Backup·등록자이거나 '전원' 업무 (DB 트리거와 같은 규칙)
 const owns = r => !!me && !!r && (me.role==='admin' || (me.role==='member' && (r.pic===me.name || r.bak===me.name || r.created_by===me.name || r.pic==='전원')));
 const kids = id => items.filter(r => r.parent===id);
@@ -191,7 +193,7 @@ async function enter(session){
   }
   MEMBERS = mem;
   await loadStaff();
-  $('meName').textContent = me.name; $('meRole').textContent = me.role==='admin'?'관리자':me.role==='viewer'?'보기 전용':'';
+  $('meName').textContent = me.name; $('meRole').textContent = me.role==='admin'?'관리자':me.role==='ceo'?'대표':me.role==='viewer'?'보기 전용':'';
   ui.wbs.mine = false;
   showOnly('appView');
   if(me.role==='admin') loadRequests();
@@ -1169,7 +1171,7 @@ function commentsHtml(r){
   return `<div class="cmts" id="d-cmts"><div class="hist">불러오는 중…</div></div>`;
 }
 function composerHtml(){
-  return canEdit() ? `<form class="cmt-form" id="d-cform" autocomplete="off">
+  return canComment() ? `<form class="cmt-form" id="d-cform" autocomplete="off">
       <div class="cmt-wrap"><textarea id="d-cbody" maxlength="2000" rows="2" placeholder="댓글 입력 · @이름으로 알림 · Ctrl+Enter 등록" aria-label="댓글 입력"></textarea><div class="mention-box hidden" id="d-mbox" role="listbox"></div></div>
       <button class="btn primary" type="submit">등록</button></form>` : '<div class="hist" style="flex:1">보기 전용 계정은 댓글을 달 수 없어요.</div>';
 }
@@ -1292,7 +1294,7 @@ function renderDaily(){
   el.querySelectorAll('[data-dm]').forEach(b=>b.onclick=async()=>{ await leave(); f.mode=b.dataset.dm; renderDaily(); });
   $('dr-date').onchange = async e => { await leave(); f.date = e.target.value || iso(today); renderDaily(); };
   $('dr-todaybtn').onclick = async () => { await leave(); f.date = iso(today); renderDaily(); };
-  if(f.mode==='team') renderTeamDaily(); else if(me.role==='viewer'){ f.mode='team'; renderTeamDaily(); } else loadMyDaily(f.date).then(renderWrite);
+  if(f.mode==='team') renderTeamDaily(); else if(isReader()){ f.mode='team'; renderTeamDaily(); } else loadMyDaily(f.date).then(renderWrite);
 }
 
 function renderWrite(){
@@ -1829,7 +1831,7 @@ async function removeItem(r){
 }
 
 // ---- 담당자 관리 (관리자 전용): staff 목록 + 로그인 계정(members) 연결
-const ROLE_KO = {'':'로그인 없음', viewer:'보기 전용', member:'팀원(편집)', admin:'관리자'};
+const ROLE_KO = {'':'로그인 없음', viewer:'보기 전용', ceo:'대표 (보기·댓글)', member:'팀원(편집)', admin:'관리자'};
 function openStaff(){
   if(!me || me.role!=='admin') return;
   selId = null;
@@ -1914,7 +1916,7 @@ async function renderAdmin(){
     return STAFF.filter(s=>s.active && !s.email).map(s=>`<option value="${esc(s.name)}" ${hit&&s.name===hit.name?'selected':''}>${esc(s.name)}</option>`).join('')
       + `<option value="" ${hit?'':'selected'}>새 담당자: ${esc(q.name)}</option>`; };
   const ago = t => new Date(t).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
-  const roleSel = (v, dis) => `<select class="m-role" ${dis?'disabled title="본인 권한은 바꿀 수 없습니다"':''}>${['viewer','member','admin'].map(k=>`<option value="${k}" ${k===v?'selected':''}>${ROLE_KO[k]}</option>`).join('')}</select>`;
+  const roleSel = (v, dis) => `<select class="m-role" ${dis?'disabled title="본인 권한은 바꿀 수 없습니다"':''}>${['viewer','ceo','member','admin'].map(k=>`<option value="${k}" ${k===v?'selected':''}>${ROLE_KO[k]}</option>`).join('')}</select>`;
   const used = n => items.filter(r=>r.pic===n||r.bak===n).length;
   el.innerHTML = `
     <div class="cols" style="grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)">
@@ -1924,7 +1926,7 @@ async function renderAdmin(){
           <thead><tr><th>이름</th><th>이메일 · 요청 시각</th><th>담당자 연결</th><th>권한</th><th></th></tr></thead><tbody>
           ${REQUESTS.map(q=>`<tr data-req="${esc(q.email)}"><td><b>${esc(q.name)}</b></td><td style="white-space:normal"><span class="mono">${esc(q.email)}</span><div class="hist">${ago(q.requested_at)}</div></td>
             <td><select class="q-staff">${staffOpts(q)}</select></td>
-            <td><select class="q-role">${['member','viewer','admin'].map(k=>`<option value="${k}">${ROLE_KO[k]}</option>`).join('')}</select></td>
+            <td><select class="q-role">${['member','viewer','ceo','admin'].map(k=>`<option value="${k}">${ROLE_KO[k]}</option>`).join('')}</select></td>
             <td class="nw"><button class="btn primary" type="button" data-q="ok">승인</button> <button class="btn danger" type="button" data-q="no">거절</button></td></tr>`).join('')}
           </tbody></table></div>` : '<p class="hist" style="margin:0 0 18px">대기 중인 가입 요청이 없습니다.</p>'}
         <h2 class="sec">삭제 요청 <span style="font-weight:400;color:var(--muted);font-size:12px">· 팀원이 요청한 업무를 삭제하거나 유지(반려)합니다</span></h2>
@@ -2053,7 +2055,7 @@ document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&drawer.classList.c
 
 // ---------------- routing
 const VIEWS=['my','rnr','daily','dashboard','wbs','req','weekly','cal','gantt','admin'];
-const current=()=>{ const h=location.hash.slice(1); return VIEWS.includes(h)?h:(me && me.role==='viewer'?'rnr':'my'); };
+const current=()=>{ const h=location.hash.slice(1); return VIEWS.includes(h)?h:(isReader()?'rnr':'my'); };
 let lastView = null;
 function rerender(){
   if(!me) return;
