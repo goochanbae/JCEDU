@@ -2147,7 +2147,7 @@ function renderRnr(force){
     const c=b?((row.cells||{})[b]||{}):{}; selOwner=b?c.owner:''; selNote=b?c.note:(row.sub||''); list=b?cellItems(row, b):rnrItems(row.cats);
     if(b){ const all=rnrItems(row.cats).length; scopeNote = (c.cats&&c.cats.length) ? '이 칸에 연결한 업무만 보여요.' : `브랜드가 '${b}'${b==='공통'?'(또는 두 브랜드 함께)':''}인 업무만 보여요.`; if(all>list.length) allBtn=`<button type="button" class="btn" data-rn="row|${esc(row.id)}">브랜드 구분 없이 전체 ${all}건 보기</button>`; }
     else { const owners=[...new Set(brands.map(x=>(row.cells||{})[x]?.owner).filter(Boolean))]; selOwner = owners.join(' · '); } } }
-  const MAX=14;
+  const MAX=500;   // 목록은 패널 안에서 스크롤
   // 대표님 요청 현황
   const reqs = teamNames().map(n=>({ n, a: items.filter(r=>r.sheet==='REQ' && isTask(r) && isOpenSt(r) && r.kind!=='goal' && r.pic===n).sort((x,y)=>(x.end_date||'9999')<(y.end_date||'9999')?-1:1) })).filter(x=>x.a.length);
   const allReq = items.filter(r=>r.sheet==='REQ' && isTask(r) && isOpenSt(r) && r.kind!=='goal' && (r.pic==='전원'||!r.pic));
@@ -2190,7 +2190,8 @@ function renderRnr(force){
       </div></section>
   </div>`;
   el.querySelectorAll('[data-rn]').forEach(b => b.onclick = e => { e.stopPropagation(); const [t,id,br] = b.dataset.rn.split('|'); ui.rnr.sel = {t, id, b:br}; renderRnr();
-    if(window.innerWidth < 900) el.querySelector('.rn-detail').scrollIntoView({behavior:'smooth', block:'start'}); });
+    const det = el.querySelector('.rn-detail'), rc = det.getBoundingClientRect();   // 선택한 업무 창이 화면 밖이면 보이게
+    if(rc.top > window.innerHeight - 160 || rc.bottom < 80) det.scrollIntoView({behavior:'smooth', block: window.innerWidth < 900 ? 'start' : 'nearest'}); });
 }
 
 // ---- 관리자: 업무 분장 설정 편집 (덩어리 이름·메인 담당·연결 카테고리)

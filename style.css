@@ -757,3 +757,8 @@ input[type=date].bad{border-color:var(--bad,#e5484d)!important;background:#fff5f
 @media (max-width:560px){ .rn-people{grid-template-columns:1fr} .rn-nums{grid-template-columns:repeat(3,minmax(0,1fr))} }
 .rn-num span{font-size:12.5px}
 .rn-num b{font-size:28px}
+/* 선택한 업무 패널: 화면 높이를 넘지 않고 목록만 스크롤 */
+.rn-detail{max-height:calc(100vh - 24px);overflow:hidden}
+.rn-detail .rn-list{flex:1 1 auto;min-height:120px;overflow-y:auto;overscroll-behavior:contain;margin-right:-8px;padding-right:8px;border-top:1px solid var(--line)}
+.rn-detail>*:not(.rn-list){flex:none}
+@media (max-width:900px){ .rn-detail{max-height:70vh} }
