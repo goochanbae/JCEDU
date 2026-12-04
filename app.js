@@ -2167,7 +2167,7 @@ function renderRnr(force){
             <span></span>${brands.map(b=>`<b class="rn-colh">${esc(b==='공통'?'공통':b)}</b>`).join('')}
             ${R.rows.map(row=>`<button type="button" class="rn-rowh${isSel('row',row.id)?' on':''}" data-rn="row|${esc(row.id)}" title="이 영역 전체 보기"><b>${esc(row.label)}</b><span>${esc(row.sub||'')}</span></button>${brands.map(b=>cellBtn(row,b)).join('')}`).join('')}
           </div></div></section>`:''}
-        ${R.commons.length?`<section class="rn-panel"><h2>마케팅팀 공통 업무</h2><p class="rn-sub">브랜드 구분 없이 팀원 한 사람이 메인으로 맡는 일</p>
+        ${R.commons.length?`<section class="rn-panel"><h2>마케팅팀 공통 운영 업무</h2><p class="rn-sub">브랜드 구분 없이 팀원 한 사람이 메인으로 맡는 일</p>
           <div class="rn-commons">${R.commons.map(c=>{ const on=isSel('common',c.id); return `<button type="button" class="rn-cell${on?' on':''}${c.owner?'':' none'}" data-rn="common|${esc(c.id)}" aria-pressed="${on}">${avatar(c.owner)}<span class="rn-ct"><b>${esc(c.label)}</b><span>${c.owner?esc(c.owner):'미정'} · 진행 ${rnrItems(c.cats).length}건</span></span></button>`; }).join('')}</div></section>`:''}
       </div>
       <aside class="rn-detail" aria-label="선택한 업무의 세부">
@@ -2223,13 +2223,13 @@ async function openRnrEditor(){
         <div class="re-cells">${D.brands.map(b=>{ const c=(r.cells||{})[b]||{}; return `<div class="re-cell"><b>${esc(b)}</b>${ownerSel(c.owner, `data-cell="${i}|${esc(b)}|owner"`)}<input data-cell="${i}|${esc(b)}|note" value="${esc(c.note||'')}" placeholder="메모 (선택)">${catPick(c, `cell|${i}|${b}`, true)}</div>`; }).join('')}</div>
         ${catPick(r, 'rows|'+i)}</div>`).join('')}
       <button type="button" class="addbtn" id="re-addrow">+ 브랜드별 업무 추가</button>
-      <h4>마케팅팀 공통 업무 <span class="hist" style="display:inline">· 브랜드 구분 없이 한 사람이 메인</span></h4>
+      <h4>마케팅팀 공통 운영 업무 <span class="hist" style="display:inline">· 브랜드 구분 없이 한 사람이 메인</span></h4>
       ${D.commons.map((c,i)=>`<div class="re-box">
         <div class="re-line"><input data-f="commons|${i}|label" value="${esc(c.label||'')}" placeholder="업무 덩어리 이름" aria-label="이름">${ownerSel(c.owner, `data-f="commons|${i}|owner" aria-label="메인 담당"`)}
           <span class="re-mv"><button type="button" class="btn" data-mv="commons|${i}|-1" aria-label="위로">↑</button><button type="button" class="btn" data-mv="commons|${i}|1" aria-label="아래로">↓</button><button type="button" class="btn danger" data-rm="commons|${i}">삭제</button></span></div>
         <input data-f="commons|${i}|note" value="${esc(c.note||'')}" placeholder="메모 (선택, 예: 탄원서는 안혜수)" style="width:100%">
         ${catPick(c, 'commons|'+i)}</div>`).join('')}
-      <button type="button" class="addbtn" id="re-addcom">+ 마케팅팀 공통 업무 추가</button>
+      <button type="button" class="addbtn" id="re-addcom">+ 마케팅팀 공통 운영 업무 추가</button>
     </div>
     <footer><button class="btn" type="button" id="re-cancel">취소</button><button class="btn primary" type="button" id="re-save">저장</button></footer>`;
     drawer.classList.add('on'); scrim.classList.add('on');
@@ -2278,7 +2278,7 @@ const HELP = [
     <p>대표님이 "이 일은 누가 메인인가"를 한눈에 보시는 화면이에요. 대표 권한 계정은 로그인하면 이 화면이 먼저 떠요.</p>
     <ul><li><b>팀원 카드</b> — 메인으로 맡은 영역과 숫자(진행 중·7일 내 마감·일정 미정·컨펌 대기·대표님 요청). <b>숫자를 누르면</b> 그 목록이 오른쪽에 떠요.</li>
     <li><b>브랜드별 메인 담당</b> — 줄은 업무 덩어리, 칸은 브랜드. 칸을 누르면 진행 중인 세부 업무가 보여요. 맨 왼쪽 덩어리 이름을 누르면 브랜드 구분 없이 전체가 보여요.</li>
-    <li><b>마케팅팀 공통 업무</b> — 브랜드 구분 없이 한 사람이 메인으로 맡는 일.</li>
+    <li><b>마케팅팀 공통 운영 업무</b> — 브랜드 구분 없이 한 사람이 메인으로 맡는 일.</li>
     <li><b>컨펌 대기 · 대표님 요청 진행 현황</b> — 확인을 기다리는 업무와 진행 중인 REQ를 마감 순으로.</li>
     <li>목록의 업무를 누르면 상세 창이 열려요. 대표 권한은 댓글로 피드백을 남길 수 있어요(@이름으로 알림).</li>
     <li>덩어리·메인 담당·연결 카테고리는 <b>관리자 → 업무 분장 설정</b>에서 바꿔요. 브랜드 칸은 업무의 '브랜드' 값으로 나뉘니, 브랜드를 정확히 넣어 주세요.</li></ul>`],
