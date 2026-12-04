@@ -195,6 +195,7 @@ async function enter(session){
   MEMBERS = mem;
   await loadStaff();
   if(me.role==='ceo') ui.wbs.goal = 1;   // 대표 권한: WBS는 처음부터 '목표만 보기(1단계)'
+  document.querySelectorAll('#tabs a').forEach(a=>a.classList.toggle('hidden', me.role==='ceo' && CEO_HIDDEN.includes(a.dataset.v)));
   $('meName').textContent = me.name; $('meRole').textContent = me.role==='admin'?'관리자':me.role==='ceo'?'대표':me.role==='viewer'?'보기 전용':'';
   ui.wbs.mine = false;
   showOnly('appView');
@@ -2065,6 +2066,7 @@ scrim.addEventListener('click',closeDrawer);
 document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&drawer.classList.contains('on')) closeDrawer(); });
 
 // ---------------- routing
+const CEO_HIDDEN = ['my','daily'];   // 대표 권한에서 숨기는 탭
 const VIEWS=['my','rnr','daily','dashboard','wbs','req','weekly','cal','gantt','admin'];
 const current=()=>{ const h=location.hash.slice(1); return VIEWS.includes(h)?h:(isReader()?'rnr':'my'); };
 let lastView = null;
@@ -2074,7 +2076,8 @@ function rerender(){
   const v=current();
   document.querySelectorAll('#tabs a').forEach(a=>a.classList.toggle('on',a.dataset.v===v));
   document.querySelectorAll('.view').forEach(s=>s.classList.toggle('on',s.id==='v-'+v));
-  if(v==='admin' && me.role!=='admin'){ location.hash='my'; return; }
+  if(v==='admin' && me.role!=='admin'){ location.hash=isReader()?'rnr':'my'; return; }
+  if(me.role==='ceo' && CEO_HIDDEN.includes(v)){ location.hash='rnr'; return; }
   const entering = lastView!==v; lastView = v;
   const winY = window.scrollY;
   queueMicrotask(()=>{ if(!entering && Math.abs(window.scrollY-winY)>1) window.scrollTo(0, winY); });
