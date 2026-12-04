@@ -2105,6 +2105,8 @@ function rnrItems(cats, brand){
   let a = [...m.values()]; if(brand) a = a.filter(x=>brandCol(x.brand)===brand);
   return a.sort((x,y)=>(x.end_date||'9999-12-31') < (y.end_date||'9999-12-31') ? -1 : 1);
 }
+// 칸에 따로 연결한 업무가 있으면 그것만, 없으면 줄의 연결 업무 중 그 브랜드 것
+const cellItems = (row, b) => { const c=(row.cells||{})[b]||{}; return (c.cats&&c.cats.length) ? rnrItems(c.cats) : rnrItems(row.cats, b); };
 const avatar = (n, size=26) => `<span class="rn-av" style="width:${size}px;height:${size}px;font-size:${Math.round(size*0.42)}px;background:${pColor(n)}" aria-hidden="true">${esc(pShort(n))}</span>`;
 function dueTxt(r){ if(!r.end_date) return '<span class="rn-due">마감 없음</span>'; const d=dday(r); const late=d!=null&&d<0;
   return `<span class="rn-due${late?' late':d!=null&&d<=3?' soon':''}">${fmt(r.end_date).slice(3)}${late?' 지남':d===0?' 오늘':''}</span>`; }
@@ -2121,14 +2123,14 @@ function renderRnr(force){
   const areasOf = n => [...R.rows.filter(r=>brands.some(b=>(r.cells?.[b]?.owner)===n)).map(r=>{ const bs=brands.filter(b=>r.cells?.[b]?.owner===n); return bs.length===brands.length ? r.label : `${bs.filter(b=>b!=='공통').join('·')||'공통'} ${r.label}`; }), ...R.commons.filter(c=>c.owner===n).map(c=>c.label)];
   const people = teamNames().map(n=>{ const a=mine(n); return { n, open:a.length, week:a.filter(r=>r.end_date && r.end_date>=iso(today) && r.end_date<=wk).length, req:a.filter(r=>r.sheet==='REQ').length, areas:areasOf(n) }; });
   const isSel = (t,id,b) => S.t===t && S.id===id && (t!=='cell' || S.b===b);
-  const cellBtn = (row, b) => { const c=(row.cells||{})[b]||{}, own=c.owner||'', n=rnrItems(row.cats, b).length, on=isSel('cell',row.id,b);
+  const cellBtn = (row, b) => { const c=(row.cells||{})[b]||{}, own=c.owner||'', n=cellItems(row, b).length, on=isSel('cell',row.id,b);
     return `<button type="button" class="rn-cell${on?' on':''}${own?'':' none'}" data-rn="cell|${esc(row.id)}|${esc(b)}" aria-pressed="${on}">${avatar(own)}<span class="rn-ct"><b>${own?esc(own):'미정'}</b><span>${esc(c.note||'')}${n?`${c.note?' · ':''}진행 ${n}`:''}</span></span></button>`; };
   // 선택한 칸의 세부
   let selTitle='', selOwner='', selNote='', list=[], scopeNote='', allBtn='';
   if(S.t==='common'){ const c=R.commons.find(x=>x.id===S.id)||R.commons[0]; if(c){ selTitle=c.label; selOwner=c.owner; selNote=c.note; list=rnrItems(c.cats); } }
   else { const row=R.rows.find(x=>x.id===S.id)||R.rows[0]; if(row){ const b=S.t==='cell'?S.b:null; selTitle = b ? `${b==='공통'?'공통':b} ${row.label}` : `${row.label} (전체)`;
-    const c=b?((row.cells||{})[b]||{}):{}; selOwner=b?c.owner:''; selNote=b?c.note:(row.sub||''); list=rnrItems(row.cats, b);
-    if(b){ const all=rnrItems(row.cats).length; scopeNote = `브랜드가 '${b}'${b==='공통'?'(또는 두 브랜드 함께)':''}인 업무만 보여요.`; if(all>list.length) allBtn=`<button type="button" class="btn" data-rn="row|${esc(row.id)}">브랜드 구분 없이 전체 ${all}건 보기</button>`; }
+    const c=b?((row.cells||{})[b]||{}):{}; selOwner=b?c.owner:''; selNote=b?c.note:(row.sub||''); list=b?cellItems(row, b):rnrItems(row.cats);
+    if(b){ const all=rnrItems(row.cats).length; scopeNote = (c.cats&&c.cats.length) ? '이 칸에 연결한 업무만 보여요.' : `브랜드가 '${b}'${b==='공통'?'(또는 두 브랜드 함께)':''}인 업무만 보여요.`; if(all>list.length) allBtn=`<button type="button" class="btn" data-rn="row|${esc(row.id)}">브랜드 구분 없이 전체 ${all}건 보기</button>`; }
     else { const owners=[...new Set(brands.map(x=>(row.cells||{})[x]?.owner).filter(Boolean))]; selOwner = owners.join(' · '); } } }
   const MAX=14;
   // 대표님 요청 현황
@@ -2180,10 +2182,12 @@ async function openRnrEditor(){
   const D = JSON.parse(JSON.stringify(RNR));
   const L1 = items.filter(r=>r.lvl==='L1' && !/INBOX$/.test(r.id));
   const linkable = items.filter(r=>r.lvl!=='L1' && depthOf(r)===1 && !/INBOX/.test(r.parent||''));
-  const used = () => { const s=new Set(); [...D.rows, ...D.commons].forEach(x=>(x.cats||[]).forEach(c=>s.add(c))); return s; };
+  const used = () => { const s=new Set(); [...D.rows, ...D.commons].forEach(x=>{ (x.cats||[]).forEach(c=>s.add(c)); Object.values(x.cells||{}).forEach(c=>(c.cats||[]).forEach(v=>s.add(v))); }); return s; };
+  // key: 'rows|i' · 'commons|i' · 'cell|i|브랜드'
+  const T = key => { const p=key.split('|'); if(p[0]==='cell'){ const r=D.rows[+p[1]]; r.cells ||= {}; return r.cells[p[2]] ||= {}; } return D[p[0]][+p[1]]; };
   const ownerSel = (v, attr) => `<select ${attr}><option value="">미정</option>${teamNames().map(n=>`<option ${n===v?'selected':''}>${esc(n)}</option>`).join('')}</select>`;
-  const catPick = (x, key) => { const cats=x.cats||[]; const extra=cats.filter(c=>byId[c] && byId[c].lvl!=='L1');
-    return `<details class="re-cats"><summary>연결된 카테고리 ${cats.length}개 · ${cats.map(c=>byId[c]?esc((byId[c].sheet==='REQ'?'REQ ':'')+byId[c].num+' '+(byId[c].cat||'')):'').filter(Boolean).slice(0,3).join(', ')}${cats.length>3?' …':''}</summary>
+  const catPick = (x, key, small) => { const cats=x.cats||[]; const extra=cats.filter(c=>byId[c] && byId[c].lvl!=='L1');
+    return `<details class="re-cats${small?' sm':''}"><summary>${small?`이 칸만 따로 연결 ${cats.length?cats.length+'개':'(선택)'}`:`연결된 카테고리 ${cats.length}개`} · ${cats.map(c=>byId[c]?esc((byId[c].sheet==='REQ'?'REQ ':'')+byId[c].num+' '+(byId[c].cat||'')):'').filter(Boolean).slice(0,3).join(', ')}${cats.length>3?' …':''}</summary>
       <div class="re-catlist">${L1.map(g=>`<label class="chk-inline"><input type="checkbox" data-cat="${key}" value="${g.id}" ${cats.includes(g.id)?'checked':''}> ${g.sheet==='REQ'?'REQ':'WBS'} ${esc(g.num)} ${esc(g.cat||'')}</label>`).join('')}</div>
       <div class="re-extra">${extra.map(c=>`<span class="chip">${esc(byId[c].num+' '+byId[c].cat)} <button type="button" data-unlink="${key}|${c}" aria-label="연결 해제">×</button></span>`).join('')}
         <select data-link="${key}"><option value="">+ 하위 업무 단위로 연결…</option>${linkable.filter(r=>!cats.includes(r.id)).map(r=>`<option value="${r.id}">${r.sheet==='REQ'?'REQ ':''}${esc(r.num)} ${esc(r.cat||'')}</option>`).join('')}</select></div></details>`; };
@@ -2198,7 +2202,7 @@ async function openRnrEditor(){
       ${D.rows.map((r,i)=>`<div class="re-box">
         <div class="re-line"><input data-f="rows|${i}|label" value="${esc(r.label||'')}" placeholder="업무 덩어리 이름" aria-label="이름"><input data-f="rows|${i}|sub" value="${esc(r.sub||'')}" placeholder="설명 (예: 블로그·SNS·후기)" aria-label="설명">
           <span class="re-mv"><button type="button" class="btn" data-mv="rows|${i}|-1" aria-label="위로">↑</button><button type="button" class="btn" data-mv="rows|${i}|1" aria-label="아래로">↓</button><button type="button" class="btn danger" data-rm="rows|${i}">삭제</button></span></div>
-        <div class="re-cells">${D.brands.map(b=>{ const c=(r.cells||{})[b]||{}; return `<div class="re-cell"><b>${esc(b)}</b>${ownerSel(c.owner, `data-cell="${i}|${esc(b)}|owner"`)}<input data-cell="${i}|${esc(b)}|note" value="${esc(c.note||'')}" placeholder="메모 (선택)"></div>`; }).join('')}</div>
+        <div class="re-cells">${D.brands.map(b=>{ const c=(r.cells||{})[b]||{}; return `<div class="re-cell"><b>${esc(b)}</b>${ownerSel(c.owner, `data-cell="${i}|${esc(b)}|owner"`)}<input data-cell="${i}|${esc(b)}|note" value="${esc(c.note||'')}" placeholder="메모 (선택)">${catPick(c, `cell|${i}|${b}`, true)}</div>`; }).join('')}</div>
         ${catPick(r, 'rows|'+i)}</div>`).join('')}
       <button type="button" class="addbtn" id="re-addrow">+ 브랜드별 업무 추가</button>
       <h4>전사 공통 업무 <span class="hist" style="display:inline">· 한 사람이 메인</span></h4>
@@ -2216,9 +2220,9 @@ async function openRnrEditor(){
     B.querySelectorAll('[data-f]').forEach(x => x.oninput = x.onchange = () => { const [k,i,f]=x.dataset.f.split('|'); D[k][i][f]=x.value; });
     B.querySelectorAll('[data-cell]').forEach(x => x.oninput = x.onchange = () => { const [i,b,f]=x.dataset.cell.split('|'); const r=D.rows[i]; r.cells ||= {}; r.cells[b] ||= {}; r.cells[b][f]=x.value; });
     const keep = () => { const y=B.scrollTop; const open=[...B.querySelectorAll('details')].map(d=>d.open); return () => { draw(); const nb=drawer.querySelector('.body'); [...nb.querySelectorAll('details')].forEach((d,j)=>{ if(open[j]) d.open=true; }); nb.scrollTop=y; }; };
-    B.querySelectorAll('[data-cat]').forEach(x => x.onchange = () => { const [k,i]=x.dataset.cat.split('|'); const a=D[k][i].cats ||= []; if(x.checked){ if(!a.includes(x.value)) a.push(x.value); } else D[k][i].cats=a.filter(c=>c!==x.value); const s=B.scrollTop; const det=x.closest('details'); const sum=det.querySelector('summary'); const cats=D[k][i].cats; sum.textContent=`연결된 카테고리 ${cats.length}개 (저장 전)`; });
-    B.querySelectorAll('[data-link]').forEach(x => x.onchange = () => { if(!x.value) return; const [k,i]=x.dataset.link.split('|'); (D[k][i].cats ||= []).push(x.value); keep()(); });
-    B.querySelectorAll('[data-unlink]').forEach(x => x.onclick = () => { const [k,i,c]=x.dataset.unlink.split('|'); D[k][i].cats=(D[k][i].cats||[]).filter(v=>v!==c); keep()(); });
+    B.querySelectorAll('[data-cat]').forEach(x => x.onchange = () => { const t=T(x.dataset.cat); const a=t.cats ||= []; if(x.checked){ if(!a.includes(x.value)) a.push(x.value); } else t.cats=a.filter(c=>c!==x.value); x.closest('details').querySelector('summary').textContent=`연결 ${t.cats.length}개 (저장 전)`; });
+    B.querySelectorAll('[data-link]').forEach(x => x.onchange = () => { if(!x.value) return; (T(x.dataset.link).cats ||= []).push(x.value); keep()(); });
+    B.querySelectorAll('[data-unlink]').forEach(x => x.onclick = () => { const v=x.dataset.unlink, k=v.slice(0,v.lastIndexOf('|')), c=v.slice(v.lastIndexOf('|')+1); const t=T(k); t.cats=(t.cats||[]).filter(y=>y!==c); keep()(); });
     B.querySelectorAll('[data-mv]').forEach(x => x.onclick = () => { const [k,i,d]=x.dataset.mv.split('|'); const a=D[k], j=+i+(+d); if(j<0||j>=a.length) return; [a[i],a[j]]=[a[j],a[i]]; keep()(); });
     B.querySelectorAll('[data-rm]').forEach(x => x.onclick = async () => { const [k,i]=x.dataset.rm.split('|'); if(!await confirmBox({title:'이 업무 덩어리를 뺄까요?', what:`${D[k][i].label||'(이름 없음)'} · 저장해야 반영돼요`, ok:'빼기'})) return; D[k].splice(+i,1); keep()(); });
     $('re-addrow').onclick = () => { D.rows.push({id:'r'+Date.now().toString(36), label:'', sub:'', cats:[], cells:{}}); keep()(); };
