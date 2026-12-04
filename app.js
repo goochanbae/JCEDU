@@ -2135,10 +2135,19 @@ function renderRnr(force){
     return [...new Set([...out, ...R.commons.filter(c=>c.owner===n).map(c=>c.label)])]; };
   // 카드 숫자를 누르면 그 목록이 오른쪽 패널에
   const METRIC = { open:['진행 중', a=>a], week:['7일 내 마감', a=>a.filter(r=>r.end_date && r.end_date>=iso(today) && r.end_date<=wk)], nodate:['일정 미정', a=>a.filter(r=>!r.end_date)], review:['컨펌 대기', a=>a.filter(r=>r.st==='Review')], req:['대표님 요청', a=>a.filter(r=>r.sheet==='REQ')] };
-  const people = teamNames().map(n=>{ const a=mine(n), m={}; for(const k in METRIC) m[k]=METRIC[k][1](a).length; return { n, ...m, areas:areasOf(n) }; });
+  // 함께 하는 사람: 메인이 아닌데 그 칸의 진행 중 업무를 HELP_MIN건 이상 맡은 팀원 (지정 없이 업무 PIC에서 자동)
+  const HELP_MIN = 2;
+  const byPic = list => { const m={}; for(const r of list){ const p=r.pic; if(!p || p==='전원') continue; m[p]=(m[p]||0)+1; } return m; };
+  const helpersOf = (list, main) => Object.entries(byPic(list)).filter(([n,c])=>n!==main && c>=HELP_MIN && teamNames().includes(n)).sort((a,b)=>b[1]-a[1]);
+  const helpingOf = n => { const out=[];
+    for(const r of R.rows) for(const b of brands){ const c=r.cells?.[b]||{}; if(c.owner===n) continue; const k=cellItems(r,b).filter(x=>x.pic===n).length; if(k>=HELP_MIN) out.push([cellName(r,b) || `${b} ${r.label}`, k]); }
+    for(const c of R.commons){ if(c.owner===n) continue; const k=rnrItems(c.cats).filter(x=>x.pic===n).length; if(k>=HELP_MIN) out.push([c.label, k]); }
+    const m=new Map(); out.forEach(([l,k])=>m.set(l,Math.max(m.get(l)||0,k))); return [...m].sort((a,b)=>b[1]-a[1]); };
+  const people = teamNames().map(n=>{ const a=mine(n), m={}; for(const k in METRIC) m[k]=METRIC[k][1](a).length; return { n, ...m, areas:areasOf(n), helping:helpingOf(n) }; });
   const isSel = (t,id,b) => S.t===t && S.id===id && ((t!=='cell'&&t!=='person') || S.b===b);
-  const cellBtn = (row, b) => { const c=(row.cells||{})[b]||{}, own=c.owner||'', n=cellItems(row, b).length, on=isSel('cell',row.id,b);
-    return `<button type="button" class="rn-cell${on?' on':''}${own?'':' none'}" data-rn="cell|${esc(row.id)}|${esc(b)}" aria-pressed="${on}">${avatar(own)}<span class="rn-ct"><b>${own?esc(own):'미정'}</b><span>${esc(c.note||'')}${n?`${c.note?' · ':''}진행 ${n}`:''}</span></span></button>`; };
+  const helpHtml = hs => hs.length ? `<span class="rn-help" title="함께 하는 사람 (진행 중 ${HELP_MIN}건 이상)">${hs.map(([n,c])=>`<span class="rn-hp">${avatar(n,20)}<b>${c}</b></span>`).join('')}</span>` : '';
+  const cellBtn = (row, b) => { const c=(row.cells||{})[b]||{}, own=c.owner||'', li=cellItems(row, b), n=li.filter(r=>!own||r.pic===own).length, on=isSel('cell',row.id,b);
+    return `<button type="button" class="rn-cell${on?' on':''}${own?'':' none'}" data-rn="cell|${esc(row.id)}|${esc(b)}" aria-pressed="${on}">${avatar(own)}<span class="rn-ct"><b>${own?esc(own):'미정'}</b><span>${esc(c.note||'')}${n?`${c.note?' · ':''}진행 ${n}`:''}</span></span>${helpHtml(helpersOf(li, own))}</button>`; };
   // 선택한 칸의 세부
   let selTitle='', selOwner='', selNote='', list=[], scopeNote='', allBtn='';
   if(S.t==='person'){ const mk=METRIC[S.b]||METRIC.open; selTitle=`${S.id} · ${mk[0]}`; selOwner=S.id; selNote=S.b==='nodate'?'마감일이 정해지지 않은 진행 중 업무예요.':S.b==='review'?'담당자가 끝내고 확인(컨펌)을 기다리는 업무예요.':'진행 중인 업무 (목표형 제외)'; list=mk[1](mine(S.id)).sort((x,y)=>(x.end_date||'9999')<(y.end_date||'9999')?-1:1); }
@@ -2157,7 +2166,8 @@ function renderRnr(force){
       ${me.role==='admin'?'<a class="btn" href="#admin" id="rn-edit">업무 분장 설정</a>':''}</div>
     <section class="rn-people" aria-label="팀원 현황">${people.map(p=>`
       <div class="rn-card"><div class="rn-who">${avatar(p.n,48)}<div><b>${esc(p.n)}</b><span>메인 ${p.areas.length}개 영역</span></div></div>
-        <div class="rn-tags">${p.areas.map(a=>`<span>${esc(a)}</span>`).join('')||'<span class="none">지정된 영역 없음</span>'}</div>
+        <div class="rn-tags"><em class="rn-tl">메인</em>${p.areas.map(a=>`<span>${esc(a)}</span>`).join('')||'<span class="none">지정된 영역 없음</span>'}</div>
+        ${p.helping.length?`<div class="rn-tags help"><em class="rn-tl">함께</em>${p.helping.map(([a,k])=>`<span title="이 영역의 진행 중 업무 ${k}건을 맡고 있어요">${esc(a)} <b>${k}</b></span>`).join('')}</div>`:''}
         <div class="rn-nums">${Object.keys(METRIC).map(k=>{ const on=isSel('person',p.n,k)&&S.b===k; return `<button type="button" class="rn-num${on?' on':''}" data-rn="person|${esc(p.n)}|${k}" aria-pressed="${on}" title="${METRIC[k][0]} 목록 보기"><b class="${(k==='nodate'||k==='review')&&p[k]?'warn':''}">${p[k]}</b><span>${METRIC[k][0]}</span></button>`; }).join('')}</div></div>`).join('')}
     </section>
     <div class="rn-main">
@@ -2168,14 +2178,16 @@ function renderRnr(force){
             ${R.rows.map(row=>`<button type="button" class="rn-rowh${isSel('row',row.id)?' on':''}" data-rn="row|${esc(row.id)}" title="이 영역 전체 보기"><b>${esc(row.label)}</b><span>${esc(row.sub||'')}</span></button>${brands.map(b=>cellBtn(row,b)).join('')}`).join('')}
           </div></div></section>`:''}
         ${R.commons.length?`<section class="rn-panel"><h2>마케팅팀 공통 운영 업무</h2><p class="rn-sub">브랜드 구분 없이 팀원 한 사람이 메인으로 맡는 일</p>
-          <div class="rn-commons">${R.commons.map(c=>{ const on=isSel('common',c.id); return `<button type="button" class="rn-cell${on?' on':''}${c.owner?'':' none'}" data-rn="common|${esc(c.id)}" aria-pressed="${on}">${avatar(c.owner)}<span class="rn-ct"><b>${esc(c.label)}</b><span>${c.owner?esc(c.owner):'미정'} · 진행 ${rnrItems(c.cats).length}건</span></span></button>`; }).join('')}</div></section>`:''}
+          <div class="rn-commons">${R.commons.map(c=>{ const on=isSel('common',c.id); return `<button type="button" class="rn-cell${on?' on':''}${c.owner?'':' none'}" data-rn="common|${esc(c.id)}" aria-pressed="${on}">${avatar(c.owner)}<span class="rn-ct"><b>${esc(c.label)}</b><span>${c.owner?esc(c.owner):'미정'} · 진행 ${rnrItems(c.cats).filter(r=>!c.owner||r.pic===c.owner).length}건</span></span>${helpHtml(helpersOf(rnrItems(c.cats), c.owner))}</button>`; }).join('')}</div></section>`:''}
       </div>
       <aside class="rn-detail" aria-label="선택한 업무의 세부">
         <span class="rn-k">선택한 업무</span><h2>${esc(selTitle)}</h2>
         <div class="rn-owner">${avatar(selOwner && !selOwner.includes(' · ') ? selOwner : '', 32)}<div><b>메인 · ${selOwner?esc(selOwner):'미정'}</b><span>${esc(selNote||'')}</span></div></div>
         <b class="rn-lh">진행 중인 세부 업무 ${list.length}건</b>
+        ${(()=>{ const m=Object.entries(byPic(list)).sort((a,b)=>b[1]-a[1]); const other=list.filter(r=>!r.pic||r.pic==='전원').length; if(m.length+(other?1:0)<2) return '';
+          const pf=ui.rnr.pf||''; return `<div class="rn-pf" role="group" aria-label="담당자별로 보기"><button type="button" class="${pf?'':'on'}" data-pf="">전체 ${list.length}</button>${m.map(([n,c])=>`<button type="button" class="${pf===n?'on':''}" data-pf="${esc(n)}">${avatar(n,18)}${esc(n)} ${c}</button>`).join('')}${other?`<button type="button" class="${pf==='전원'?'on':''}" data-pf="전원">전원·없음 ${other}</button>`:''}</div>`; })()}
         ${scopeNote?`<p class="rn-sub" style="margin:0">${esc(scopeNote)}</p>`:''}
-        <div class="rn-list">${list.slice(0,MAX).map(r=>`<button type="button" class="rn-item" data-id="${r.id}"><span class="sh-tag ${r.sheet==='REQ'?'req':'wbs'}">${r.sheet==='REQ'?'REQ':'WBS'}</span><span class="rn-it">${esc(titleOf(r))}<small>${esc(r.pic||'담당 없음')}${r.st==='On Hold'?' · 보류':''}</small></span>${dueTxt(r)}</button>`).join('') || '<p class="rn-sub">진행 중인 업무가 없어요.</p>'}
+        <div class="rn-list">${list.filter(r=>!ui.rnr.pf || (ui.rnr.pf==='전원' ? (!r.pic||r.pic==='전원') : r.pic===ui.rnr.pf)).slice(0,MAX).map(r=>`<button type="button" class="rn-item" data-id="${r.id}"><span class="sh-tag ${r.sheet==='REQ'?'req':'wbs'}">${r.sheet==='REQ'?'REQ':'WBS'}</span><span class="rn-it">${esc(titleOf(r))}<small>${esc(r.pic||'담당 없음')}${r.st==='On Hold'?' · 보류':''}</small></span>${dueTxt(r)}</button>`).join('') || '<p class="rn-sub">진행 중인 업무가 없어요.</p>'}
           ${list.length>MAX?`<p class="rn-sub">외 ${list.length-MAX}건</p>`:''}</div>
         ${allBtn}
       </aside>
@@ -2189,7 +2201,8 @@ function renderRnr(force){
         ${allReq.length?`<div class="rn-req"><div class="rn-who sm">${avatar('전원',22)}<b>전원 · 담당 없음</b><span>${allReq.length}건</span></div>${allReq.slice(0,5).map(r=>`<button type="button" class="rn-item" data-id="${r.id}"><span class="rn-it">${esc(titleOf(r))}</span>${dueTxt(r)}</button>`).join('')}</div>`:''}
       </div></section>
   </div>`;
-  el.querySelectorAll('[data-rn]').forEach(b => b.onclick = e => { e.stopPropagation(); const [t,id,br] = b.dataset.rn.split('|'); ui.rnr.sel = {t, id, b:br}; renderRnr();
+  el.querySelectorAll('[data-pf]').forEach(b => b.onclick = e => { e.stopPropagation(); ui.rnr.pf = b.dataset.pf; const y=el.querySelector('.rn-list').scrollTop; renderRnr(); });
+  el.querySelectorAll('[data-rn]').forEach(b => b.onclick = e => { e.stopPropagation(); const [t,id,br] = b.dataset.rn.split('|'); ui.rnr.sel = {t, id, b:br}; ui.rnr.pf = ''; renderRnr();
     const det = el.querySelector('.rn-detail'), rc = det.getBoundingClientRect();   // 선택한 업무 창이 화면 밖이면 보이게
     if(rc.top > window.innerHeight - 160 || rc.bottom < 80) det.scrollIntoView({behavior:'smooth', block: window.innerWidth < 900 ? 'start' : 'nearest'}); });
 }
@@ -2277,7 +2290,8 @@ const HELP = [
     <li>오른쪽 칸: 백업으로 맡은 일, 전원 업무(D-day 순), 소식, 미분류함. 완료한 업무는 아래 '완료한 업무'에 따로 모여요.</li></ul>`],
   ['rnr','업무 분장',`
     <p>대표님이 "이 일은 누가 메인인가"를 한눈에 보시는 화면이에요. 대표 권한 계정은 로그인하면 이 화면이 먼저 떠요.</p>
-    <ul><li><b>팀원 카드</b> — 메인으로 맡은 영역과 숫자(진행 중·7일 내 마감·일정 미정·컨펌 대기·대표님 요청). <b>숫자를 누르면</b> 그 목록이 오른쪽에 떠요.</li>
+    <ul><li><b>메인 / 함께</b> — '메인'은 관리자가 정한 담당, '함께'는 메인이 아니지만 그 영역의 진행 중 업무를 2건 이상 맡은 사람이에요(업무 담당자에서 자동 계산). 표의 칸 오른쪽 작은 동그라미와 카드의 점선 태그로 보여요.</li>
+    <li><b>팀원 카드</b> — 메인으로 맡은 영역과 숫자(진행 중·7일 내 마감·일정 미정·컨펌 대기·대표님 요청). <b>숫자를 누르면</b> 그 목록이 오른쪽에 떠요.</li>
     <li><b>브랜드별 메인 담당</b> — 줄은 업무 덩어리, 칸은 브랜드. 칸을 누르면 진행 중인 세부 업무가 보여요. 맨 왼쪽 덩어리 이름을 누르면 브랜드 구분 없이 전체가 보여요.</li>
     <li><b>마케팅팀 공통 운영 업무</b> — 브랜드 구분 없이 한 사람이 메인으로 맡는 일.</li>
     <li><b>컨펌 대기 · 대표님 요청 진행 현황</b> — 확인을 기다리는 업무와 진행 중인 REQ를 마감 순으로.</li>

@@ -767,3 +767,16 @@ input[type=date].bad{border-color:var(--bad,#e5484d)!important;background:#fff5f
   .rn-main{align-items:stretch}
   .rn-detail{position:static;max-height:none;align-self:stretch;contain:size;min-height:420px}
 }
+/* 함께 하는 사람 */
+.rn-cell{position:relative}
+.rn-help{margin-left:auto;display:flex;flex-direction:column;gap:3px;align-items:flex-end;flex:none}
+.rn-hp{display:inline-flex;align-items:center;gap:3px;opacity:.85}
+.rn-hp b{font-size:11px;color:var(--muted);font-weight:700}
+.rn-tags{align-items:center}
+.rn-tl{font-style:normal;font-size:11.5px;font-weight:700;color:var(--muted);margin-right:2px;min-width:26px}
+.rn-tags.help span{background:transparent;border:1px dashed #b9c0c8;font-weight:500;color:var(--ink)}
+.rn-tags.help span b{color:var(--muted);font-weight:700;margin-left:2px}
+.rn-pf{display:flex;flex-wrap:wrap;gap:6px}
+.rn-pf button{font:inherit;font-size:12px;display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:4px 10px 4px 5px;cursor:pointer;color:var(--ink)}
+.rn-pf button:first-child{padding-left:10px}
+.rn-pf button.on{border-color:var(--ink);background:#ecfff6;font-weight:700}
